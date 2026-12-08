@@ -1,0 +1,491 @@
+//! The local SQLite cache of the mail model, which the UI reads from.
+//!
+//! Providers write what they sync; everything is keyed by account, and removing
+//! an account removes all of its data.
+
+use std::path::Path;
+
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use stillpost_model::{
+    Account, AccountId, Address, Attachment, Email, Flags, Mailbox, Provider, Role, Thread,
+    Timestamp,
+};
+
+/// The schema, one migration per entry; never edit an entry once released.
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_mail.sql")];
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("the cache has schema version {found}, newer than this build's {supported}")]
+    NewerSchema { found: usize, supported: usize },
+}
+
+pub struct Cache {
+    conn: Connection,
+}
+
+impl Cache {
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self, Error> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> Result<Self, Error> {
+        conn.pragma_update(None, "foreign_keys", true)?;
+        migrate(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn schema_version(&self) -> Result<usize, Error> {
+        schema_version(&self.conn)
+    }
+
+    pub fn upsert_account(&self, account: &Account) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO account (id, provider, remote_id, name) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (id) DO UPDATE SET
+                provider = excluded.provider, remote_id = excluded.remote_id, name = excluded.name",
+            params![
+                account.id.0,
+                provider_name(account.provider),
+                account.remote_id,
+                account.name
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Account>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, provider, remote_id, name FROM account ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(Account {
+                id: AccountId(row.get(0)?),
+                provider: provider(row, 1)?,
+                remote_id: row.get(2)?,
+                name: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Removes the account and everything cached for it.
+    pub fn remove_account(&self, account: &AccountId) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM account WHERE id = ?1", [&account.0])?;
+        Ok(())
+    }
+
+    pub fn sync_state(
+        &self,
+        account: &AccountId,
+        collection: &str,
+    ) -> Result<Option<String>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT state FROM sync_state WHERE account = ?1 AND collection = ?2",
+                params![account.0, collection],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_sync_state(
+        &self,
+        account: &AccountId,
+        collection: &str,
+        state: &str,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO sync_state (account, collection, state) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account, collection) DO UPDATE SET state = excluded.state",
+            params![account.0, collection, state],
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_mailboxes(&mut self, mailboxes: &[Mailbox]) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for m in mailboxes {
+            tx.execute(
+                "INSERT INTO mailbox
+                    (account, remote_id, name, parent, role, sort_order, total, unread)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (account, remote_id) DO UPDATE SET
+                    name = excluded.name, parent = excluded.parent, role = excluded.role,
+                    sort_order = excluded.sort_order, total = excluded.total,
+                    unread = excluded.unread",
+                params![
+                    m.account.0,
+                    m.remote_id,
+                    m.name,
+                    m.parent,
+                    m.role.map(role_name),
+                    m.sort_order,
+                    m.total,
+                    m.unread
+                ],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn mailboxes(&self, account: &AccountId) -> Result<Vec<Mailbox>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT remote_id, name, parent, role, sort_order, total, unread FROM mailbox
+             WHERE account = ?1 ORDER BY sort_order, name",
+        )?;
+        let rows = stmt.query_map([&account.0], |row| {
+            Ok(Mailbox {
+                account: account.clone(),
+                remote_id: row.get(0)?,
+                name: row.get(1)?,
+                parent: row.get(2)?,
+                role: role(row, 3)?,
+                sort_order: row.get(4)?,
+                total: row.get(5)?,
+                unread: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn remove_mailboxes(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {
+        self.remove(
+            account,
+            "DELETE FROM mailbox WHERE account = ?1 AND remote_id = ?2",
+            ids,
+        )
+    }
+
+    pub fn upsert_emails(&mut self, emails: &[Email]) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for e in emails {
+            upsert_email(&tx, e)?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Removes emails with their mailbox memberships, addresses and attachments.
+    pub fn remove_emails(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {
+        self.remove(
+            account,
+            "DELETE FROM email WHERE account = ?1 AND remote_id = ?2",
+            ids,
+        )
+    }
+
+    pub fn email(&self, account: &AccountId, id: &str) -> Result<Option<Email>, Error> {
+        let row = self
+            .conn
+            .query_row(
+                &format!("SELECT {EMAIL_COLUMNS} FROM email WHERE account = ?1 AND remote_id = ?2"),
+                params![account.0, id],
+                |row| email_row(account, row),
+            )
+            .optional()?;
+        row.map(|email| self.complete(email)).transpose()
+    }
+
+    /// One page of a mailbox, newest first.
+    pub fn emails_in_mailbox(
+        &self,
+        account: &AccountId,
+        mailbox: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Vec<Email>, Error> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {EMAIL_COLUMNS} FROM email
+             JOIN email_mailbox m ON m.account = email.account AND m.email = email.remote_id
+             WHERE email.account = ?1 AND m.mailbox = ?2
+             ORDER BY received_at_ms DESC, remote_id LIMIT ?3 OFFSET ?4"
+        ))?;
+        let rows = stmt.query_map(params![account.0, mailbox, limit, offset], |row| {
+            email_row(account, row)
+        })?;
+        rows.map(|email| self.complete(email?)).collect()
+    }
+
+    /// Replaces the attachments cached for an email.
+    pub fn set_attachments(
+        &mut self,
+        account: &AccountId,
+        email: &str,
+        attachments: &[Attachment],
+    ) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM attachment WHERE account = ?1 AND email = ?2",
+            params![account.0, email],
+        )?;
+        for (position, a) in attachments.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO attachment
+                    (account, email, position, remote_id, name, media_type, size, inline)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    account.0,
+                    email,
+                    position,
+                    a.remote_id,
+                    a.name,
+                    a.media_type,
+                    a.size,
+                    a.inline
+                ],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn attachments(&self, account: &AccountId, email: &str) -> Result<Vec<Attachment>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT remote_id, name, media_type, size, inline FROM attachment
+             WHERE account = ?1 AND email = ?2 ORDER BY position",
+        )?;
+        let rows = stmt.query_map(params![account.0, email], |row| {
+            Ok(Attachment {
+                remote_id: row.get(0)?,
+                name: row.get(1)?,
+                media_type: row.get(2)?,
+                size: row.get(3)?,
+                inline: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Stores a thread; a thread without emails is removed.
+    pub fn upsert_thread(&mut self, thread: &Thread) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM thread_email WHERE account = ?1 AND thread = ?2",
+            params![thread.account.0, thread.remote_id],
+        )?;
+        for (position, email) in thread.emails.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO thread_email (account, thread, position, email)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![thread.account.0, thread.remote_id, position, email],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn thread(&self, account: &AccountId, id: &str) -> Result<Option<Thread>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT email FROM thread_email WHERE account = ?1 AND thread = ?2 ORDER BY position",
+        )?;
+        let emails = stmt
+            .query_map(params![account.0, id], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok((!emails.is_empty()).then(|| Thread {
+            account: account.clone(),
+            remote_id: id.to_owned(),
+            emails,
+        }))
+    }
+
+    fn remove(&mut self, account: &AccountId, sql: &str, ids: &[String]) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute(sql, params![account.0, id])?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Fills in the mailboxes and addresses an email row does not carry.
+    fn complete(&self, mut email: Email) -> Result<Email, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT mailbox FROM email_mailbox WHERE account = ?1 AND email = ?2 ORDER BY mailbox",
+        )?;
+        email.mailboxes = stmt
+            .query_map(params![email.account.0, email.remote_id], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT field, name, address FROM email_address
+             WHERE account = ?1 AND email = ?2 ORDER BY field, position",
+        )?;
+        let rows = stmt.query_map(params![email.account.0, email.remote_id], |row| {
+            let field: String = row.get(0)?;
+            let address = Address {
+                name: row.get(1)?,
+                email: row.get(2)?,
+            };
+            Ok((field, address))
+        })?;
+        for row in rows {
+            let (field, address) = row?;
+            match field.as_str() {
+                "from" => email.from.push(address),
+                _ => email.to.push(address),
+            }
+        }
+        Ok(email)
+    }
+}
+
+fn schema_version(conn: &Connection) -> Result<usize, Error> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    Ok(usize::try_from(version).unwrap_or(usize::MAX))
+}
+
+fn migrate(conn: &mut Connection) -> Result<(), Error> {
+    let found = schema_version(conn)?;
+    if found > MIGRATIONS.len() {
+        return Err(Error::NewerSchema {
+            found,
+            supported: MIGRATIONS.len(),
+        });
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(found) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", index + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+const EMAIL_COLUMNS: &str = "email.remote_id, thread, seen, flagged, answered, draft, subject,
+    received_at_ms, preview, size, has_attachment";
+
+fn email_row(account: &AccountId, row: &Row) -> rusqlite::Result<Email> {
+    let received_at_ms: i64 = row.get(7)?;
+    Ok(Email {
+        account: account.clone(),
+        remote_id: row.get(0)?,
+        thread: row.get(1)?,
+        mailboxes: Vec::new(),
+        flags: Flags {
+            seen: row.get(2)?,
+            flagged: row.get(3)?,
+            answered: row.get(4)?,
+            draft: row.get(5)?,
+        },
+        from: Vec::new(),
+        to: Vec::new(),
+        subject: row.get(6)?,
+        received_at: Timestamp::from_millisecond(received_at_ms)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(7, Type::Integer, e.into()))?,
+        preview: row.get(8)?,
+        size: row.get(9)?,
+        has_attachment: row.get(10)?,
+    })
+}
+
+fn upsert_email(tx: &Transaction, e: &Email) -> Result<(), Error> {
+    tx.execute(
+        "INSERT INTO email
+            (account, remote_id, thread, seen, flagged, answered, draft, subject,
+             received_at_ms, preview, size, has_attachment)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         ON CONFLICT (account, remote_id) DO UPDATE SET
+            thread = excluded.thread, seen = excluded.seen, flagged = excluded.flagged,
+            answered = excluded.answered, draft = excluded.draft, subject = excluded.subject,
+            received_at_ms = excluded.received_at_ms, preview = excluded.preview,
+            size = excluded.size, has_attachment = excluded.has_attachment",
+        params![
+            e.account.0,
+            e.remote_id,
+            e.thread,
+            e.flags.seen,
+            e.flags.flagged,
+            e.flags.answered,
+            e.flags.draft,
+            e.subject,
+            e.received_at.as_millisecond(),
+            e.preview,
+            e.size,
+            e.has_attachment
+        ],
+    )?;
+
+    let key = params![e.account.0, e.remote_id];
+    tx.execute(
+        "DELETE FROM email_mailbox WHERE account = ?1 AND email = ?2",
+        key,
+    )?;
+    tx.execute(
+        "DELETE FROM email_address WHERE account = ?1 AND email = ?2",
+        key,
+    )?;
+    for mailbox in &e.mailboxes {
+        tx.execute(
+            "INSERT INTO email_mailbox (account, email, mailbox) VALUES (?1, ?2, ?3)",
+            params![e.account.0, e.remote_id, mailbox],
+        )?;
+    }
+    for (field, list) in [("from", &e.from), ("to", &e.to)] {
+        for (position, a) in list.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO email_address (account, email, field, position, name, address)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![e.account.0, e.remote_id, field, position, a.name, a.email],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn provider_name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Jmap => "jmap",
+        Provider::Graph => "graph",
+    }
+}
+
+fn provider(row: &Row, index: usize) -> rusqlite::Result<Provider> {
+    match row.get_ref(index)?.as_str()? {
+        "jmap" => Ok(Provider::Jmap),
+        "graph" => Ok(Provider::Graph),
+        other => Err(unknown(index, "provider", other)),
+    }
+}
+
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Inbox => "inbox",
+        Role::Archive => "archive",
+        Role::Drafts => "drafts",
+        Role::Sent => "sent",
+        Role::Junk => "junk",
+        Role::Trash => "trash",
+    }
+}
+
+fn role(row: &Row, index: usize) -> rusqlite::Result<Option<Role>> {
+    let Some(name) = row.get_ref(index)?.as_str_or_null()? else {
+        return Ok(None);
+    };
+    let role = match name {
+        "inbox" => Role::Inbox,
+        "archive" => Role::Archive,
+        "drafts" => Role::Drafts,
+        "sent" => Role::Sent,
+        "junk" => Role::Junk,
+        "trash" => Role::Trash,
+        other => return Err(unknown(index, "role", other)),
+    };
+    Ok(Some(role))
+}
+
+fn unknown(index: usize, what: &str, value: &str) -> rusqlite::Error {
+    let message = format!("unknown {what} {value:?}");
+    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, message.into())
+}
+
+#[cfg(test)]
+mod tests;

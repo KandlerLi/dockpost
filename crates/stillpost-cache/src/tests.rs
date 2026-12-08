@@ -1,0 +1,270 @@
+use super::*;
+
+fn account_id() -> AccountId {
+    AccountId("local-1".to_owned())
+}
+
+fn cache_with_account() -> Cache {
+    let cache = Cache::open_in_memory().unwrap();
+    cache
+        .upsert_account(&Account {
+            id: account_id(),
+            provider: Provider::Jmap,
+            remote_id: "A13824".to_owned(),
+            name: "jane@example.com".to_owned(),
+        })
+        .unwrap();
+    cache
+}
+
+fn email(id: &str, received_at: &str, mailboxes: &[&str]) -> Email {
+    Email {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        thread: format!("t-{id}"),
+        mailboxes: mailboxes.iter().map(|m| m.to_string()).collect(),
+        flags: Flags {
+            seen: true,
+            flagged: false,
+            answered: true,
+            draft: false,
+        },
+        from: vec![Address {
+            name: Some("Joe Bloggs".to_owned()),
+            email: "joe@example.com".to_owned(),
+        }],
+        to: vec![
+            Address {
+                name: None,
+                email: "jane@example.com".to_owned(),
+            },
+            Address {
+                name: Some("Team".to_owned()),
+                email: "team@example.com".to_owned(),
+            },
+        ],
+        subject: format!("Subject {id}"),
+        received_at: received_at.parse().unwrap(),
+        preview: "Shall we meet at noon?".to_owned(),
+        size: 1840,
+        has_attachment: false,
+    }
+}
+
+#[test]
+fn migrates_an_empty_database_and_reopens_it() {
+    let dir = std::env::temp_dir().join(format!("stillpost-cache-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cache.db");
+
+    let cache = Cache::open(&path).unwrap();
+    assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
+    drop(cache);
+    assert_eq!(
+        Cache::open(&path).unwrap().schema_version().unwrap(),
+        MIGRATIONS.len()
+    );
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn refuses_a_schema_newer_than_this_build() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "user_version", 99).unwrap();
+
+    assert!(matches!(
+        Cache::init(conn),
+        Err(Error::NewerSchema { found: 99, .. })
+    ));
+}
+
+#[test]
+fn round_trips_accounts_and_sync_state() {
+    let cache = cache_with_account();
+
+    assert_eq!(cache.accounts().unwrap()[0].remote_id, "A13824");
+    assert_eq!(cache.sync_state(&account_id(), "Email").unwrap(), None);
+    cache.set_sync_state(&account_id(), "Email", "s1").unwrap();
+    cache.set_sync_state(&account_id(), "Email", "s2").unwrap();
+    assert_eq!(
+        cache.sync_state(&account_id(), "Email").unwrap().as_deref(),
+        Some("s2")
+    );
+}
+
+#[test]
+fn round_trips_and_updates_mailboxes() {
+    let mut cache = cache_with_account();
+    let mut inbox = Mailbox {
+        account: account_id(),
+        remote_id: "m1".to_owned(),
+        name: "Inbox".to_owned(),
+        parent: None,
+        role: Some(Role::Inbox),
+        sort_order: 1,
+        total: 10,
+        unread: 3,
+    };
+    let projects = Mailbox {
+        remote_id: "m2".to_owned(),
+        name: "Projects".to_owned(),
+        parent: Some("m1".to_owned()),
+        role: None,
+        sort_order: 2,
+        ..inbox.clone()
+    };
+    cache
+        .upsert_mailboxes(&[inbox.clone(), projects.clone()])
+        .unwrap();
+    inbox.unread = 0;
+    cache
+        .upsert_mailboxes(std::slice::from_ref(&inbox))
+        .unwrap();
+
+    assert_eq!(cache.mailboxes(&account_id()).unwrap(), [inbox, projects]);
+    cache
+        .remove_mailboxes(&account_id(), &["m2".to_owned()])
+        .unwrap();
+    assert_eq!(cache.mailboxes(&account_id()).unwrap().len(), 1);
+}
+
+#[test]
+fn round_trips_emails_and_pages_a_mailbox_newest_first() {
+    let mut cache = cache_with_account();
+    let older = email("e1", "2026-12-07T08:00:00Z", &["m1"]);
+    let newer = email("e2", "2026-12-08T09:30:00Z", &["m1", "m2"]);
+    let elsewhere = email("e3", "2026-12-08T10:00:00Z", &["m2"]);
+    cache
+        .upsert_emails(&[older.clone(), newer.clone(), elsewhere])
+        .unwrap();
+
+    assert_eq!(
+        cache.email(&account_id(), "e2").unwrap(),
+        Some(newer.clone())
+    );
+    assert_eq!(
+        cache.emails_in_mailbox(&account_id(), "m1", 0, 50).unwrap(),
+        [newer.clone(), older.clone()]
+    );
+    assert_eq!(
+        cache.emails_in_mailbox(&account_id(), "m1", 1, 50).unwrap(),
+        [older]
+    );
+    assert_eq!(cache.email(&account_id(), "missing").unwrap(), None);
+}
+
+#[test]
+fn an_update_replaces_flags_mailboxes_and_addresses() {
+    let mut cache = cache_with_account();
+    let mut e = email("e1", "2026-12-08T09:30:00Z", &["m1"]);
+    cache.upsert_emails(std::slice::from_ref(&e)).unwrap();
+
+    e.flags.flagged = true;
+    e.mailboxes = vec!["m9".to_owned()];
+    e.to.truncate(1);
+    cache.upsert_emails(std::slice::from_ref(&e)).unwrap();
+
+    assert_eq!(cache.email(&account_id(), "e1").unwrap(), Some(e));
+    assert!(
+        cache
+            .emails_in_mailbox(&account_id(), "m1", 0, 50)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn round_trips_attachments_and_threads() {
+    let mut cache = cache_with_account();
+    cache
+        .upsert_emails(&[email("e1", "2026-12-08T09:30:00Z", &["m1"])])
+        .unwrap();
+    let attachments = [
+        Attachment {
+            remote_id: "b1".to_owned(),
+            name: Some("report.pdf".to_owned()),
+            media_type: "application/pdf".to_owned(),
+            size: 52_000,
+            inline: false,
+        },
+        Attachment {
+            remote_id: "b2".to_owned(),
+            name: None,
+            media_type: "image/png".to_owned(),
+            size: 2048,
+            inline: true,
+        },
+    ];
+    cache
+        .set_attachments(&account_id(), "e1", &attachments)
+        .unwrap();
+    let thread = Thread {
+        account: account_id(),
+        remote_id: "t1".to_owned(),
+        emails: vec!["e1".to_owned(), "e0".to_owned()],
+    };
+    cache.upsert_thread(&thread).unwrap();
+
+    assert_eq!(cache.attachments(&account_id(), "e1").unwrap(), attachments);
+    assert_eq!(cache.thread(&account_id(), "t1").unwrap(), Some(thread));
+    cache
+        .upsert_thread(&Thread {
+            account: account_id(),
+            remote_id: "t1".to_owned(),
+            emails: Vec::new(),
+        })
+        .unwrap();
+    assert_eq!(cache.thread(&account_id(), "t1").unwrap(), None);
+}
+
+#[test]
+fn removing_an_email_or_account_removes_what_belongs_to_it() {
+    let mut cache = cache_with_account();
+    cache
+        .upsert_emails(&[
+            email("e1", "2026-12-08T09:30:00Z", &["m1"]),
+            email("e2", "2026-12-08T09:31:00Z", &["m1"]),
+        ])
+        .unwrap();
+    cache
+        .set_attachments(
+            &account_id(),
+            "e1",
+            &[Attachment {
+                remote_id: "b1".to_owned(),
+                name: None,
+                media_type: "text/plain".to_owned(),
+                size: 1,
+                inline: false,
+            }],
+        )
+        .unwrap();
+    cache.set_sync_state(&account_id(), "Email", "s1").unwrap();
+
+    cache
+        .remove_emails(&account_id(), &["e1".to_owned()])
+        .unwrap();
+    assert!(cache.attachments(&account_id(), "e1").unwrap().is_empty());
+    assert_eq!(
+        cache
+            .emails_in_mailbox(&account_id(), "m1", 0, 50)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    cache.remove_account(&account_id()).unwrap();
+    assert!(cache.accounts().unwrap().is_empty());
+    assert_eq!(cache.email(&account_id(), "e2").unwrap(), None);
+    assert_eq!(cache.sync_state(&account_id(), "Email").unwrap(), None);
+    let leftover: i64 = cache
+        .conn
+        .query_row(
+            "SELECT (SELECT count(*) FROM email_mailbox) + (SELECT count(*) FROM email_address)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(leftover, 0);
+}
