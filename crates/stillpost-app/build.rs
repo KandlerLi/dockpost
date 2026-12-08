@@ -6,7 +6,8 @@ fn main() {
         "add_jmap_account",
         "add_jmap_account_oauth",
         "remove_account",
-        "refresh_mailboxes",
+        "list_mailboxes",
+        "sync_events",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

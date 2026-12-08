@@ -7,7 +7,8 @@
     errorMessage,
     hostOf,
     listAccounts,
-    refreshMailboxes,
+    listMailboxes,
+    onSyncEvents,
     removeAccount,
   } from "./core";
   import { shell } from "./shell.svelte";
@@ -28,6 +29,13 @@
   let dialog: HTMLDialogElement | undefined = $state();
 
   $effect(() => {
+    onSyncEvents((event) => {
+      if (event.error) mailboxes[event.account] = `Sync failed: ${event.error}`;
+      else void showMailboxes(event.account);
+    }).catch(() => {});
+  });
+
+  $effect(() => {
     if (shell.sheet === "accounts" && dialog && !dialog.open) {
       dialog.showModal();
       void load();
@@ -37,15 +45,15 @@
   async function load() {
     try {
       accounts = await listAccounts();
-      for (const account of accounts) void refresh(account.id);
+      for (const account of accounts) void showMailboxes(account.id);
     } catch (e) {
       error = errorMessage(e);
     }
   }
 
-  async function refresh(id: string) {
+  async function showMailboxes(id: string) {
     try {
-      mailboxes[id] = await refreshMailboxes(id);
+      mailboxes[id] = await listMailboxes(id);
     } catch (e) {
       mailboxes[id] = errorMessage(e);
     }
@@ -62,7 +70,7 @@
           : await addJmapAccount(server, username, password);
       accounts = [...accounts.filter((a) => a.id !== account.id), account];
       server = username = password = issuer = clientId = "";
-      void refresh(account.id);
+      void showMailboxes(account.id);
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -82,7 +90,7 @@
   }
 
   function summary(state: MailboxView[] | string | undefined): string {
-    if (state === undefined) return "Connecting…";
+    if (state === undefined || state.length === 0) return "Syncing…";
     if (typeof state === "string") return state;
     const inbox = state.find((m) => m.role === "inbox");
     const folders = `${state.length} ${state.length === 1 ? "folder" : "folders"}`;

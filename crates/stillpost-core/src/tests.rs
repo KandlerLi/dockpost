@@ -1,36 +1,40 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Once;
 
 use super::*;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-/// Serves canned responses by "METHOD url" and records what was sent.
+/// Serves canned responses by "METHOD url" and records what was sent. A route answers
+/// with its responses in turn and repeats the last one; `listen` streams its body by line.
 #[derive(Default)]
 struct FakeServer {
-    routes: HashMap<String, HttpResponse>,
+    routes: Mutex<HashMap<String, VecDeque<HttpResponse>>>,
     log: Mutex<Vec<(String, Option<String>)>>,
     bodies: Mutex<Vec<String>>,
 }
 
 impl FakeServer {
-    fn route(mut self, key: &str, status: u16, location: Option<&str>, body: &str) -> Self {
+    fn route(self, key: &str, status: u16, location: Option<&str>, body: &str) -> Self {
         let response = HttpResponse {
             status,
             location: location.map(str::to_owned),
             body: body.to_owned(),
         };
-        self.routes.insert(key.to_owned(), response);
+        self.routes
+            .lock()
+            .unwrap()
+            .entry(key.to_owned())
+            .or_default()
+            .push_back(response);
         self
     }
 
     fn requests(&self) -> Vec<(String, Option<String>)> {
         self.log.lock().unwrap().clone()
     }
-}
 
-impl Transport for FakeServer {
-    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
+    fn respond(&self, request: HttpRequest) -> HttpResponse {
         let method = match request.method {
             Method::Get => "GET",
             Method::Post => "POST",
@@ -43,12 +47,47 @@ impl Transport for FakeServer {
             .lock()
             .unwrap()
             .push((key.clone(), request.authorization));
-        Ok(self.routes.get(&key).cloned().unwrap_or(HttpResponse {
+        let mut routes = self.routes.lock().unwrap();
+        let not_found = HttpResponse {
             status: 404,
             location: None,
             body: String::new(),
-        }))
+        };
+        match routes.get_mut(&key) {
+            Some(queue) if queue.len() > 1 => queue.pop_front().unwrap(),
+            Some(queue) => queue.front().cloned().unwrap_or(not_found),
+            None => not_found,
+        }
     }
+}
+
+impl Transport for FakeServer {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
+        Ok(self.respond(request))
+    }
+
+    async fn listen(
+        &self,
+        request: HttpRequest,
+        on_line: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<u16, HttpError> {
+        let response = self.respond(request);
+        response.body.split('\n').for_each(on_line);
+        Ok(response.status)
+    }
+}
+
+/// A JMAP API response with the given method responses, numbered c0, c1, … in order.
+fn jmap(responses: &[serde_json::Value]) -> String {
+    let responses: Vec<_> = responses
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let (name, arguments) = (r[0].clone(), r[1].clone());
+            serde_json::json!([name, arguments, format!("c{i}")])
+        })
+        .collect();
+    serde_json::json!({ "methodResponses": responses, "sessionState": "s1" }).to_string()
 }
 
 fn mock_keychain() {
@@ -210,30 +249,32 @@ async fn stores_nothing_when_the_server_rejects_the_password() {
 }
 
 #[tokio::test]
-async fn refreshes_mailboxes_with_the_stored_credentials() {
-    let mailboxes = serde_json::json!({
-        "methodResponses": [["Mailbox/get", {
+async fn syncs_mailboxes_with_the_stored_credentials() {
+    let mailboxes = jmap(&[
+        serde_json::json!(["Mailbox/get", {
             "accountId": "A13824", "state": "m1", "notFound": [],
             "list": [{
                 "id": "inbox-id", "name": "Inbox", "parentId": null, "role": "inbox",
                 "sortOrder": 1, "totalEmails": 2, "unreadEmails": 1,
                 "totalThreads": 2, "unreadThreads": 1
             }]
-        }, "c0"]],
-        "sessionState": "s1"
-    });
+        }]),
+        query(&[]),
+        emails("e1", &[]),
+    ]);
     let core = core(server("refresh.example.com").route(
         "POST https://refresh.example.com/jmap/",
         200,
         None,
-        &mailboxes.to_string(),
+        &mailboxes,
     ));
     let account = core
         .add_jmap_account("refresh.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
 
-    let refreshed = core.refresh_mailboxes(&account.id).await.unwrap();
+    core.sync_account(&account.id).await.unwrap();
+    let refreshed = core.mailboxes(&account.id).unwrap();
 
     assert_eq!(refreshed[0].name, "Inbox");
     assert_eq!(core.cache().mailboxes(&account.id).unwrap(), refreshed);
@@ -274,7 +315,7 @@ async fn removing_an_account_deletes_its_credentials_and_cache() {
         Err(Error::MissingCredentials)
     ));
     assert!(matches!(
-        core.refresh_mailboxes(&account.id).await,
+        core.sync_account(&account.id).await,
         Err(Error::UnknownAccount(_))
     ));
 }
@@ -378,13 +419,12 @@ async fn signs_in_with_oauth_through_an_identity_provider() {
 
 #[tokio::test]
 async fn refreshes_an_expiring_token_and_revokes_it_on_removal() {
-    let mailboxes = r#"{"methodResponses":[["Mailbox/get",{"accountId":"A13824","state":"m1",
-        "notFound":[],"list":[]},"c0"]],"sessionState":"s1"}"#;
+    let responses = jmap(&[mailboxes("m1", &[]), query(&[]), emails("e1", &[])]);
     let core = core(oauth_server("expiry.example.com").route(
         "POST https://expiry.example.com/jmap/",
         200,
         None,
-        mailboxes,
+        &responses,
     ));
     let account = core
         .add_jmap_account("expiry.example.com", "jane", Secret::new(PASSWORD))
@@ -403,7 +443,7 @@ async fn refreshes_an_expiring_token_and_revokes_it_on_removal() {
     )
     .unwrap();
 
-    core.refresh_mailboxes(&account.id).await.unwrap();
+    core.sync_account(&account.id).await.unwrap();
 
     let requests = core.http.requests();
     let used: Vec<_> = requests.iter().filter_map(|(_, a)| a.as_deref()).collect();
@@ -450,4 +490,261 @@ async fn reports_servers_without_oauth() {
         .unwrap_err();
 
     assert!(matches!(error, Error::OAuthUnsupported(_)));
+}
+
+fn mailboxes(state: &str, ids: &[&str]) -> serde_json::Value {
+    let list: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "id": id, "name": id, "parentId": null, "role": null, "sortOrder": 0,
+                "totalEmails": 0, "unreadEmails": 0, "totalThreads": 0, "unreadThreads": 0
+            })
+        })
+        .collect();
+    serde_json::json!(["Mailbox/get", {
+        "accountId": "A13824", "state": state, "notFound": [], "list": list
+    }])
+}
+
+fn query(ids: &[&str]) -> serde_json::Value {
+    serde_json::json!(["Email/query", {
+        "accountId": "A13824", "queryState": "q1", "canCalculateChanges": false,
+        "position": 0, "ids": ids, "total": ids.len()
+    }])
+}
+
+/// `Email/get` with one summary per `(id, subject)`, all in the mailbox "inbox-id".
+fn emails(state: &str, list: &[(&str, &str)]) -> serde_json::Value {
+    let list: Vec<_> = list
+        .iter()
+        .map(|(id, subject)| {
+            serde_json::json!({
+                "id": id, "blobId": format!("blob-{id}"), "threadId": format!("t-{id}"),
+                "mailboxIds": { "inbox-id": true }, "keywords": {},
+                "from": [{ "name": "Joe", "email": "joe@example.com" }], "to": null,
+                "subject": subject, "receivedAt": "2026-12-01T09:00:00Z",
+                "preview": "", "size": 1024, "hasAttachment": false
+            })
+        })
+        .collect();
+    serde_json::json!(["Email/get", {
+        "accountId": "A13824", "state": state, "notFound": [], "list": list
+    }])
+}
+
+fn changes(
+    kind: &str,
+    old: &str,
+    new: &str,
+    more: bool,
+    changed: [&[&str]; 3],
+) -> serde_json::Value {
+    let [created, updated, destroyed] = changed;
+    serde_json::json!([format!("{kind}/changes"), {
+        "accountId": "A13824", "oldState": old, "newState": new, "hasMoreChanges": more,
+        "created": created, "updated": updated, "destroyed": destroyed
+    }])
+}
+
+const API: &str = "POST https://sync.example.com/jmap/";
+
+async fn synced_account(server: FakeServer) -> (Core<FakeServer>, AccountId) {
+    let core = core(server);
+    let account = core
+        .add_jmap_account("sync.example.com", "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+    (core, account.id)
+}
+
+fn subject(core: &Core<FakeServer>, account: &AccountId, email: &str) -> Option<String> {
+    core.cache()
+        .email(account, email)
+        .unwrap()
+        .map(|e| e.subject)
+}
+
+#[tokio::test]
+async fn first_sync_fetches_mailboxes_and_the_newest_emails() {
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id"]),
+        query(&["e1", "e2"]),
+        emails("s1", &[("e1", "Hello"), ("e2", "Lunch?")]),
+    ]);
+    let (core, id) = synced_account(server("sync.example.com").route(API, 200, None, &first)).await;
+
+    let report = core.sync_account(&id).await.unwrap();
+
+    assert_eq!(
+        report,
+        SyncReport {
+            mailboxes: 1,
+            emails: 2
+        }
+    );
+    assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Lunch?"));
+    assert_eq!(
+        core.cache()
+            .emails_in_mailbox(&id, "inbox-id", 0, 10)
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        core.cache().sync_state(&id, "Email").unwrap().as_deref(),
+        Some("s1")
+    );
+    let request = core.http.bodies.lock().unwrap().last().unwrap().clone();
+    assert!(request.contains(r#""limit":500"#));
+    assert!(request.contains(r#""resultOf":"c1""#));
+}
+
+#[tokio::test]
+async fn later_syncs_apply_only_the_changes() {
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id", "old-id"]),
+        query(&["e1", "e2"]),
+        emails("s1", &[("e1", "Hello"), ("e2", "Lunch?")]),
+    ]);
+    let delta = jmap(&[
+        changes("Mailbox", "m1", "m2", false, [&[], &[], &["old-id"]]),
+        mailboxes("m2", &[]),
+        mailboxes("m2", &[]),
+        changes("Email", "s1", "s2", true, [&["e3"], &["e1"], &["e2"]]),
+        emails("s2", &[("e3", "New")]),
+        emails("s2", &[("e1", "Hello again")]),
+    ]);
+    let rest = jmap(&[
+        changes("Email", "s2", "s3", false, [&["e4"], &[], &[]]),
+        emails("s3", &[("e4", "Later")]),
+        emails("s3", &[]),
+    ]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &delta)
+        .route(API, 200, None, &rest);
+    let (core, id) = synced_account(server).await;
+    core.sync_account(&id).await.unwrap();
+
+    let report = core.sync_account(&id).await.unwrap();
+
+    assert_eq!(
+        report,
+        SyncReport {
+            mailboxes: 1,
+            emails: 4
+        }
+    );
+    assert_eq!(subject(&core, &id, "e1").as_deref(), Some("Hello again"));
+    assert_eq!(subject(&core, &id, "e2"), None);
+    assert_eq!(subject(&core, &id, "e3").as_deref(), Some("New"));
+    assert_eq!(subject(&core, &id, "e4").as_deref(), Some("Later"));
+    assert_eq!(core.cache().mailboxes(&id).unwrap().len(), 1);
+    assert_eq!(
+        core.cache().sync_state(&id, "Email").unwrap().as_deref(),
+        Some("s3")
+    );
+    let bodies = core.http.bodies.lock().unwrap();
+    assert!(bodies[bodies.len() - 2].contains(r#""sinceState":"s1""#));
+    assert!(!bodies[bodies.len() - 1].contains("Mailbox/changes"));
+}
+
+#[tokio::test]
+async fn starts_over_when_the_server_cannot_calculate_changes() {
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id"]),
+        query(&["e1"]),
+        emails("s1", &[("e1", "Hello")]),
+    ]);
+    let expired = jmap(&[
+        changes("Mailbox", "m1", "m1", false, [&[], &[], &[]]),
+        mailboxes("m1", &[]),
+        mailboxes("m1", &[]),
+        serde_json::json!(["error", { "type": "cannotCalculateChanges" }]),
+        serde_json::json!(["error", { "type": "invalidResultReference" }]),
+        serde_json::json!(["error", { "type": "invalidResultReference" }]),
+    ]);
+    let fresh = jmap(&[query(&["e9"]), emails("s9", &[("e9", "Fresh")])]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &expired)
+        .route(API, 200, None, &fresh);
+    let (core, id) = synced_account(server).await;
+    core.sync_account(&id).await.unwrap();
+
+    core.sync_account(&id).await.unwrap();
+
+    assert_eq!(subject(&core, &id, "e1"), None);
+    assert_eq!(subject(&core, &id, "e9").as_deref(), Some("Fresh"));
+    assert_eq!(
+        core.cache().sync_state(&id, "Email").unwrap().as_deref(),
+        Some("s9")
+    );
+}
+
+#[tokio::test]
+async fn watching_syncs_again_when_the_server_pushes_a_change() {
+    let events =
+        "https://sync.example.com/events?types={types}&closeafter={closeafter}&ping={ping}";
+    let session = session("sync.example.com").replace(
+        r#""eventSourceUrl":"""#,
+        &format!(r#""eventSourceUrl":"{events}""#),
+    );
+    let first = jmap(&[
+        mailboxes("m1", &[]),
+        query(&["e1"]),
+        emails("s1", &[("e1", "Hello")]),
+    ]);
+    let delta = jmap(&[
+        changes("Mailbox", "m1", "m1", false, [&[], &[], &[]]),
+        mailboxes("m1", &[]),
+        mailboxes("m1", &[]),
+        changes("Email", "s1", "s2", false, [&["e2"], &[], &[]]),
+        emails("s2", &[("e2", "Pushed")]),
+        emails("s2", &[]),
+    ]);
+    let stream = [
+        ": connected",
+        "event: state",
+        r#"data: {"@type":"StateChange","changed":{"A13824":{"Email":"s2"}}}"#,
+        "",
+    ]
+    .join("\n");
+    let server = server("sync.example.com")
+        .route(
+            "GET https://sync.example.com/jmap/session",
+            200,
+            None,
+            &session,
+        )
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &delta)
+        .route(
+            "GET https://sync.example.com/events?types=Email,Mailbox&closeafter=no&ping=60",
+            200,
+            None,
+            &stream,
+        );
+    let (core, id) = synced_account(server).await;
+    let mut reports = Vec::new();
+
+    core.watch_once(&id, &mut |report| reports.push(report))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        reports,
+        [
+            SyncReport {
+                mailboxes: 0,
+                emails: 1
+            },
+            SyncReport {
+                mailboxes: 0,
+                emails: 1
+            }
+        ]
+    );
+    assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Pushed"));
 }

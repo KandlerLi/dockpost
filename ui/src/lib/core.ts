@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export interface AccountView {
   id: string;
@@ -27,7 +27,21 @@ export const addJmapAccountOAuth = (server: string, issuer: string, clientId: st
 
 export const removeAccount = (id: string) => invoke<void>("remove_account", { id });
 
-export const refreshMailboxes = (id: string) => invoke<MailboxView[]>("refresh_mailboxes", { id });
+/** The cached mailboxes; the core syncs them in the background. */
+export const listMailboxes = (id: string) => invoke<MailboxView[]>("list_mailboxes", { id });
+
+/** A background sync of one account finished: `error` is null when it succeeded. */
+export interface SyncEvent {
+  account: string;
+  error: string | null;
+}
+
+/** Hands every sync event to `onEvent`; a later call replaces the earlier listener. */
+export function onSyncEvents(onEvent: (event: SyncEvent) => void): Promise<void> {
+  const channel = new Channel<SyncEvent>();
+  channel.onmessage = onEvent;
+  return invoke("sync_events", { channel });
+}
 
 /** The message of a rejected core call: the core sends plain strings. */
 export function errorMessage(error: unknown): string {

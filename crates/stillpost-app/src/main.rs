@@ -1,15 +1,70 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::error::Error;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use stillpost_cache::Cache;
 use stillpost_core::{Core, OAuthProvider, ReqwestTransport, Secret};
 use stillpost_model::{Account, AccountId, Mailbox};
+use tauri::async_runtime::JoinHandle;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 type AppCore = Core<ReqwestTransport>;
+
+/// One background sync per account, and the window's channel for their news.
+#[derive(Default)]
+struct Watchers {
+    tasks: Mutex<HashMap<AccountId, JoinHandle<()>>>,
+    channel: Mutex<Option<Channel<SyncEvent>>>,
+}
+
+impl Watchers {
+    fn tasks(&self) -> MutexGuard<'_, HashMap<AccountId, JoinHandle<()>>> {
+        self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn stop(&self, id: &AccountId) {
+        if let Some(task) = self.tasks().remove(id) {
+            task.abort();
+        }
+    }
+
+    fn notify(&self, event: SyncEvent) {
+        let channel = self.channel.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(channel) = channel.as_ref() {
+            let _ = channel.send(event);
+        }
+    }
+}
+
+/// Tells the window that an account synced (`error` empty) or failed to.
+#[derive(Clone, Serialize)]
+struct SyncEvent {
+    account: String,
+    error: Option<String>,
+}
+
+fn watch(app: &AppHandle, id: AccountId) {
+    let handle = app.clone();
+    let account = id.clone();
+    let task = tauri::async_runtime::spawn(async move {
+        let watchers = handle.state::<Watchers>();
+        let mut notify = |result: Result<_, &stillpost_core::Error>| {
+            watchers.notify(SyncEvent {
+                account: account.0.clone(),
+                error: result.err().map(|e| e.to_string()),
+            });
+        };
+        handle.state::<AppCore>().watch(&account, &mut notify).await;
+    });
+    if let Some(old) = app.state::<Watchers>().tasks().insert(id, task) {
+        old.abort();
+    }
+}
 
 #[derive(Serialize)]
 struct CoreInfo {
@@ -69,15 +124,18 @@ fn list_accounts(core: State<'_, AppCore>) -> Result<Vec<AccountView>, String> {
 
 #[tauri::command]
 async fn add_jmap_account(
+    app: AppHandle,
     core: State<'_, AppCore>,
     server: String,
     username: String,
     password: String,
 ) -> Result<AccountView, String> {
-    core.add_jmap_account(&server, &username, Secret::new(password))
+    let account = core
+        .add_jmap_account(&server, &username, Secret::new(password))
         .await
-        .map(AccountView::from)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    watch(&app, account.id.clone());
+    Ok(account.into())
 }
 
 /// Opens the sign-in page in the system browser; the web view never sees it.
@@ -95,29 +153,38 @@ async fn add_jmap_account_oauth(
             .open_url(url.as_str(), None::<&str>)
             .map_err(|e| format!("cannot open the browser: {e}"))
     };
-    core.add_jmap_account_with_oauth(&server, &provider, open)
-        .await
-        .map(AccountView::from)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn remove_account(core: State<'_, AppCore>, id: String) -> Result<(), String> {
-    core.remove_account(&AccountId(id))
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn refresh_mailboxes(
-    core: State<'_, AppCore>,
-    id: String,
-) -> Result<Vec<MailboxView>, String> {
-    let mailboxes = core
-        .refresh_mailboxes(&AccountId(id))
+    let account = core
+        .add_jmap_account_with_oauth(&server, &provider, open)
         .await
         .map_err(|e| e.to_string())?;
+    watch(&app, account.id.clone());
+    Ok(account.into())
+}
+
+#[tauri::command]
+async fn remove_account(
+    core: State<'_, AppCore>,
+    watchers: State<'_, Watchers>,
+    id: String,
+) -> Result<(), String> {
+    let id = AccountId(id);
+    watchers.stop(&id);
+    core.remove_account(&id).await.map_err(|e| e.to_string())
+}
+
+/// The cached mailboxes; the account's watcher keeps them current.
+#[tauri::command]
+fn list_mailboxes(core: State<'_, AppCore>, id: String) -> Result<Vec<MailboxView>, String> {
+    let mailboxes = core.mailboxes(&AccountId(id)).map_err(|e| e.to_string())?;
     Ok(mailboxes.into_iter().map(MailboxView::from).collect())
+}
+
+#[tauri::command]
+fn sync_events(watchers: State<'_, Watchers>, channel: Channel<SyncEvent>) {
+    *watchers
+        .channel
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(channel);
 }
 
 fn use_os_keychain() -> Result<(), keyring_core::Error> {
@@ -136,7 +203,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let cache = Cache::open(&dir.join("cache.db"))?;
-    app.manage(Core::new(cache, ReqwestTransport::new()?));
+    let core = Core::new(cache, ReqwestTransport::new()?);
+    let accounts = core.accounts()?;
+    app.manage(core);
+    app.manage(Watchers::default());
+    for account in accounts {
+        watch(app.handle(), account.id);
+    }
     Ok(())
 }
 
@@ -150,7 +223,8 @@ fn main() {
             add_jmap_account,
             add_jmap_account_oauth,
             remove_account,
-            refresh_mailboxes
+            list_mailboxes,
+            sync_events
         ])
         .run(tauri::generate_context!())
         .expect("Stillpost failed to start");

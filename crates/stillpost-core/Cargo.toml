@@ -18,7 +18,7 @@ stillpost-cache = { path = "../stillpost-cache" }
 stillpost-jmap = { path = "../stillpost-jmap" }
 stillpost-model = { path = "../stillpost-model" }
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["net", "io-util", "time"] }
+tokio = { version = "1.54.1", features = ["net", "io-util", "time", "sync", "macros"] }
 url = { version = "2.5.9", features = ["serde"] }
 
 [dev-dependencies]

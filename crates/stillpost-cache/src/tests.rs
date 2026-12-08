@@ -288,3 +288,19 @@ fn upgrades_a_cache_from_schema_version_1() {
     assert_eq!(cache.schema_version().unwrap(), 2);
     assert_eq!(cache.accounts().unwrap()[0].server, "");
 }
+
+#[test]
+fn removes_all_emails_of_an_account_only() {
+    let mut cache = cache_with_account();
+    cache
+        .upsert_emails(&[email("e1", "2026-12-08T09:30:00Z", &["m1"])])
+        .unwrap();
+
+    cache.remove_all_emails(&account_id()).unwrap();
+    cache
+        .remove_all_emails(&AccountId("other".to_owned()))
+        .unwrap();
+
+    assert_eq!(cache.email(&account_id(), "e1").unwrap(), None);
+    assert_eq!(cache.accounts().unwrap().len(), 1);
+}

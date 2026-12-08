@@ -9,6 +9,7 @@
     "allow-add-jmap-account",
     "allow-add-jmap-account-oauth",
     "allow-remove-account",
-    "allow-refresh-mailboxes"
+    "allow-list-mailboxes",
+    "allow-sync-events"
   ]
 }

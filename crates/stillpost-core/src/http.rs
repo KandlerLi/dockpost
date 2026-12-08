@@ -43,10 +43,20 @@ pub trait Transport: Send + Sync {
         &self,
         request: HttpRequest,
     ) -> impl Future<Output = Result<HttpResponse, HttpError>> + Send;
+
+    /// Opens a long-lived response, such as an EventSource stream, and hands each
+    /// line to `on_line` as it arrives. Returns the HTTP status once the stream ends.
+    fn listen(
+        &self,
+        request: HttpRequest,
+        on_line: &mut (dyn FnMut(&str) + Send),
+    ) -> impl Future<Output = Result<u16, HttpError>> + Send;
 }
 
 pub struct ReqwestTransport {
     client: reqwest::Client,
+    /// No overall timeout, only between reads: the server pings well within it.
+    stream_client: reqwest::Client,
 }
 
 impl ReqwestTransport {
@@ -57,11 +67,54 @@ impl ReqwestTransport {
             .user_agent(concat!("Stillpost/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| HttpError(e.to_string()))?;
-        Ok(Self { client })
+        let stream_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(180))
+            .user_agent(concat!("Stillpost/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| HttpError(e.to_string()))?;
+        Ok(Self {
+            client,
+            stream_client,
+        })
     }
 }
 
 impl Transport for ReqwestTransport {
+    async fn listen(
+        &self,
+        request: HttpRequest,
+        on_line: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<u16, HttpError> {
+        let mut builder = self
+            .stream_client
+            .get(request.url)
+            .header(reqwest::header::ACCEPT, "text/event-stream");
+        if let Some(authorization) = request.authorization {
+            builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
+        }
+        let mut response = builder.send().await.map_err(|e| HttpError(e.to_string()))?;
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Ok(status);
+        }
+        let mut pending = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| HttpError(e.to_string()))?
+        {
+            pending.extend_from_slice(&chunk);
+            while let Some(end) = pending.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = pending.drain(..=end).collect();
+                let line = String::from_utf8_lossy(&line);
+                on_line(line.trim_end_matches(['\r', '\n']));
+            }
+        }
+        Ok(status)
+    }
+
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         let mut builder = match request.method {
             Method::Get => self.client.get(request.url),

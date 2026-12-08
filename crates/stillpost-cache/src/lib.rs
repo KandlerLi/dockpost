@@ -182,6 +182,13 @@ impl Cache {
         Ok(tx.commit()?)
     }
 
+    /// Removes every cached email of an account, before a full resync.
+    pub fn remove_all_emails(&self, account: &AccountId) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM email WHERE account = ?1", [&account.0])?;
+        Ok(())
+    }
+
     /// Removes emails with their mailbox memberships, addresses and attachments.
     pub fn remove_emails(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {
         self.remove(

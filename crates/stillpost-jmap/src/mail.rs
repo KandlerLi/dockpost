@@ -133,6 +133,16 @@ impl Request {
         )
     }
 
+    /// `Mailbox/get` for the IDs another call returns in the same request, such as
+    /// `changes.reference("Mailbox/changes", "/created")`.
+    pub fn mailbox_get_by_reference(&mut self, account_id: &str, ids: Value) -> CallId {
+        self.using(MAIL);
+        self.call(
+            "Mailbox/get",
+            json!({ "accountId": account_id, "#ids": ids }),
+        )
+    }
+
     pub fn mailbox_changes(&mut self, account_id: &str, since_state: &str) -> CallId {
         self.using(MAIL);
         self.call(

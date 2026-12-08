@@ -8,16 +8,18 @@
 mod http;
 mod oauth;
 mod secrets;
+mod sync;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use stillpost_cache::Cache;
-use stillpost_jmap::{GetResponse, Request, Response, Session};
+use stillpost_jmap::Session;
 use stillpost_model::{Account, AccountId, Mailbox};
 use url::{Host, Url};
 
 pub use http::{Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
 pub use secrets::{Credentials, Secret};
+pub use sync::SyncReport;
 
 const MAX_REDIRECTS: usize = 5;
 
@@ -212,48 +214,9 @@ impl<T: Transport> Core<T> {
         Ok(())
     }
 
-    /// Fetches all mailboxes of an account and replaces the cached ones.
-    pub async fn refresh_mailboxes(&self, id: &AccountId) -> Result<Vec<Mailbox>, Error> {
-        let account = self.account(id)?;
-        let credentials = self.credentials(id, false).await?;
-        match self.fetch_mailboxes(&account, &credentials).await {
-            Err(Error::Unauthorized) if matches!(credentials, Credentials::OAuth { .. }) => {
-                let credentials = self.credentials(id, true).await?;
-                self.fetch_mailboxes(&account, &credentials).await
-            }
-            result => result,
-        }
-    }
-
-    async fn fetch_mailboxes(
-        &self,
-        account: &Account,
-        credentials: &Credentials,
-    ) -> Result<Vec<Mailbox>, Error> {
-        let id = &account.id;
-        let url = Url::parse(&account.server)
-            .map_err(|_| Error::InvalidServer(account.server.clone()))?;
-        let (_, session) = self.fetch_session(url, credentials).await?;
-        let api = api_url(&session)?;
-        ensure_secure(&api)?;
-
-        let mut request = Request::new();
-        let call = request.mailbox_get(&account.remote_id);
-        let body = self.post(api, credentials, request.to_json()).await?;
-        let result: GetResponse<stillpost_jmap::Mailbox> = Response::parse(&body)?.get(&call)?;
-        let mailboxes: Vec<Mailbox> = result.list.into_iter().map(|m| m.into_model(id)).collect();
-
-        let mut cache = self.cache();
-        let gone: Vec<String> = cache
-            .mailboxes(id)?
-            .into_iter()
-            .map(|m| m.remote_id)
-            .filter(|cached| !mailboxes.iter().any(|m| &m.remote_id == cached))
-            .collect();
-        cache.remove_mailboxes(id, &gone)?;
-        cache.upsert_mailboxes(&mailboxes)?;
-        cache.set_sync_state(id, "Mailbox", &result.state)?;
-        Ok(mailboxes)
+    /// The cached mailboxes of an account, as of its last sync.
+    pub fn mailboxes(&self, id: &AccountId) -> Result<Vec<Mailbox>, Error> {
+        Ok(self.cache().mailboxes(id)?)
     }
 
     /// The stored credentials, refreshed first when they are about to expire or `force` is set.

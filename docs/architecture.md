@@ -367,6 +367,29 @@ sync engine keeps that cache in step with each provider.
 | Migrations | Versioned database schema per add-on and versioned contracts with a defined upgrade path |
 | Testing | Integration tests against Stalwart in Docker, Graph tests against a test account or recorded fixtures, parser fuzzing, contract snapshot tests |
 
+### Sync
+
+Each account has one background watcher in the core. For JMAP it works like
+this:
+
+1. **First sync:** all mailboxes and the newest 500 email summaries, in one
+   request. Older mail is loaded on demand.
+2. **Later syncs:** `Mailbox/changes` and `Email/changes` from the stored
+   state, with the created and updated objects fetched in the same request
+   through result references. The engine repeats while the server reports
+   more changes. When the server can no longer compute changes from the
+   stored state (`cannotCalculateChanges`), that type starts over with a
+   first sync.
+3. **Push:** after each sync the watcher opens the session's EventSource and
+   syncs again on every `StateChange` for the account's mail. Changes that
+   arrive during a sync are coalesced into one follow-up sync.
+4. **Fallback:** a server without EventSource is polled every five minutes.
+   A failed connection is retried after 15 seconds, doubling up to five
+   minutes, and every retry starts with a sync, so no change waits for push.
+
+The window reads only the cache and hears from the watcher when an account
+has synced or failed to.
+
 ### Hard to retrofit
 
 These go into the first version, because adding them later means redesigning
