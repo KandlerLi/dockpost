@@ -1,0 +1,57 @@
+import { client } from "@stillpost/sdk";
+import { describe, expect, it } from "vitest";
+
+import { type CoreCall, serve, tokens } from "./addons";
+
+/** A core that grants mail.accounts to org.example.reader only. */
+const core: CoreCall = async (addon, method) => {
+  if (method !== "mail.accounts") throw `there is no core function ${method}`;
+  if (addon !== "org.example.reader") throw `${addon} needs the mail:read permission to call ${method}`;
+  return [{ id: "a1", name: "jane@example.com", server: "https://mail.example.com" }];
+};
+
+function connected(addon: string) {
+  const { port1, port2 } = new MessageChannel();
+  const send = serve(port1, addon, core);
+  return { send, sdk: client(port2), close: () => (port1.close(), port2.close()) };
+}
+
+describe("add-on views", () => {
+  it("call permitted core functions through the SDK", async () => {
+    const { sdk, close } = connected("org.example.reader");
+
+    await expect(sdk.mail.accounts()).resolves.toEqual([
+      { id: "a1", name: "jane@example.com", server: "https://mail.example.com" },
+    ]);
+    close();
+  });
+
+  it("are refused core functions their manifest does not grant", async () => {
+    const { sdk, close } = connected("org.example.stranger");
+
+    await expect(sdk.mail.accounts()).rejects.toThrow("needs the mail:read permission");
+    await expect(sdk.mail.mailboxes("a1")).rejects.toThrow("no core function mail.mailboxes");
+    close();
+  });
+
+  it("receive events from the shell", async () => {
+    const { send, sdk, close } = connected("org.example.reader");
+    const received = new Promise((resolve) => sdk.on("mail.synced", resolve));
+
+    send({ kind: "event", name: "mail.synced", data: { account: "a1", error: null } });
+
+    await expect(received).resolves.toEqual({ account: "a1", error: null });
+    close();
+  });
+
+  it("reads the design tokens and the colour scheme", () => {
+    const style = {
+      getPropertyValue: (name: string) => ({ "--ink": " #ecebe7", "color-scheme": "dark" })[name] ?? "",
+    } as CSSStyleDeclaration;
+
+    const message = tokens(style);
+
+    expect(message).toMatchObject({ kind: "tokens", scheme: "dark" });
+    expect(message.kind === "tokens" && message.tokens["--ink"]).toBe("#ecebe7");
+  });
+});

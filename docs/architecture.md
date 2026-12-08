@@ -225,7 +225,18 @@ and, if the user chooses, its local data.
 - Add-ons never see tokens or passwords. Providers receive authenticated HTTP
   from the core.
 
-**How the host enforces it.** Contracts are WIT interfaces in `wit/`. A
+**How views are isolated.** The app serves each add-on's files under its own
+scheme (`stillpost-addon:`), with a CSP that allows only that add-on's files,
+no network and embedding only by the shell. The shell loads a view in an
+iframe with `sandbox="allow-scripts"`, so it has an opaque origin: no access
+to the shell, its storage or Tauri's IPC, which is injected into the shell's
+frame only. The view announces itself, and the shell answers once with a
+MessagePort; a second announcement means the frame navigated, and the view is
+stopped. Calls over the port go to the core as `addon_call`, which checks
+them against the add-on's manifest (`mail.accounts` needs `mail:read`). The
+shell sends the design tokens on connect and on every theme change.
+
+**How components are isolated.** Contracts are WIT interfaces in `wit/`. A
 provider component is linked against exactly two things: the core's `http`
 interface and the WASI basics Rust's standard library needs (clocks, random,
 standard streams, with an empty context). Filesystem and socket interfaces

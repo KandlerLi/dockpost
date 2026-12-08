@@ -1,0 +1,135 @@
+/**
+ * The add-on SDK: what an add-on view uses to reach the core. Calls are checked
+ * against the permissions in the add-on's manifest; refused calls reject.
+ */
+
+import { PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol";
+
+export interface Account {
+  id: string;
+  name: string;
+  server: string;
+}
+
+export interface Mailbox {
+  id: string;
+  name: string;
+  parent: string | null;
+  role: "inbox" | "archive" | "drafts" | "sent" | "junk" | "trash" | null;
+  sortOrder: number;
+  total: number;
+  unread: number;
+}
+
+export interface Address {
+  name: string | null;
+  email: string;
+}
+
+export interface Email {
+  id: string;
+  thread: string;
+  mailboxes: string[];
+  flags: { seen: boolean; flagged: boolean; answered: boolean; draft: boolean };
+  from: Address[];
+  to: Address[];
+  subject: string;
+  /** RFC 3339. */
+  receivedAt: string;
+  preview: string;
+  size: number;
+  hasAttachment: boolean;
+}
+
+export interface EmailPage {
+  account: string;
+  mailbox: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface Events {
+  /** An account finished a sync; `error` is null when it succeeded. */
+  "mail.synced": { account: string; error: string | null };
+}
+
+export interface Stillpost {
+  mail: {
+    accounts(): Promise<Account[]>;
+    mailboxes(account: string): Promise<Mailbox[]>;
+    /** One page of a mailbox, newest first. */
+    emails(page: EmailPage): Promise<Email[]>;
+  };
+  on<E extends keyof Events>(name: E, listener: (data: Events[E]) => void): () => void;
+}
+
+/** Announces this view to the shell, waits for it to connect, then returns the client. */
+export function connect(win: Window = window): Promise<Stillpost> {
+  return new Promise((resolve) => {
+    const onMessage = (event: MessageEvent) => {
+      const port = event.ports[0];
+      if (event.source !== win.parent || !isConnect(event.data) || !port) return;
+      win.removeEventListener("message", onMessage);
+      resolve(client(port, win.document.documentElement));
+    };
+    win.addEventListener("message", onMessage);
+    const ready: ReadyMessage = { type: "stillpost:ready", protocol: PROTOCOL };
+    // The shell's origin differs from the view's opaque one, so "*" is the only target.
+    win.parent.postMessage(ready, "*");
+  });
+}
+
+/** A client over an already connected port; `root` receives the design tokens. */
+export function client(port: MessagePort, root?: HTMLElement): Stillpost {
+  let next = 1;
+  const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
+  const listeners = new Map<string, Set<(data: unknown) => void>>();
+
+  port.onmessage = (event: MessageEvent<ShellMessage>) => {
+    const message = event.data;
+    switch (message.kind) {
+      case "result":
+        pending.get(message.id)?.resolve(message.result);
+        pending.delete(message.id);
+        break;
+      case "error":
+        pending.get(message.id)?.reject(new Error(message.error));
+        pending.delete(message.id);
+        break;
+      case "event":
+        listeners.get(message.name)?.forEach((listener) => listener(message.data));
+        break;
+      case "tokens":
+        if (root) {
+          for (const [name, value] of Object.entries(message.tokens)) {
+            root.style.setProperty(name, value);
+          }
+          root.style.colorScheme = message.scheme;
+        }
+        break;
+    }
+  };
+
+  function call<R>(method: string, params: unknown = null): Promise<R> {
+    const id = next++;
+    return new Promise<R>((resolve, reject) => {
+      pending.set(id, { resolve: (v) => resolve(v as R), reject });
+      port.postMessage({ id, method, params } satisfies Request);
+    });
+  }
+
+  return {
+    mail: {
+      accounts: () => call("mail.accounts"),
+      mailboxes: (account) => call("mail.mailboxes", { account }),
+      emails: (page) => call("mail.emails", page),
+    },
+    on(name, listener) {
+      const set = listeners.get(name) ?? new Set();
+      listeners.set(name, set);
+      const wrapped = listener as (data: unknown) => void;
+      set.add(wrapped);
+      return () => set.delete(wrapped);
+    },
+  };
+}

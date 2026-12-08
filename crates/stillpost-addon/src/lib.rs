@@ -166,6 +166,24 @@ pub enum Permission {
     Notifications,
 }
 
+impl Permission {
+    /// The name used in manifests, such as `mail:read`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MailRead => "mail:read",
+            Self::MailWrite => "mail:write",
+            Self::MailSend => "mail:send",
+            Self::CalendarRead => "calendar:read",
+            Self::CalendarWrite => "calendar:write",
+            Self::TasksRead => "tasks:read",
+            Self::TasksWrite => "tasks:write",
+            Self::ContactsRead => "contacts:read",
+            Self::ContactsWrite => "contacts:write",
+            Self::Notifications => "notifications",
+        }
+    }
+}
+
 /// A host the add-on may reach through the core: a plain hostname, no scheme, port or wildcard.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "String")]
@@ -258,6 +276,28 @@ settings = "settings.json"
             Manifest::parse(&text).is_err(),
             "{field} = {value} was accepted"
         );
+    }
+
+    #[test]
+    fn names_each_permission_as_its_manifest_spells_it() {
+        let names = [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "calendar:read",
+            "calendar:write",
+            "tasks:read",
+            "tasks:write",
+            "contacts:read",
+            "contacts:write",
+            "notifications",
+        ];
+        let manifest =
+            format!("id = \"org.example.all\"\nversion = \"1.0.0\"\npermissions = {names:?}");
+
+        let parsed = Manifest::parse(&manifest).unwrap().permissions;
+
+        assert_eq!(parsed.iter().map(|p| p.as_str()).collect::<Vec<_>>(), names);
     }
 
     #[test]

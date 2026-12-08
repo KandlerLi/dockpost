@@ -10,6 +10,8 @@
     "allow-add-jmap-account-oauth",
     "allow-remove-account",
     "allow-list-mailboxes",
-    "allow-sync-events"
+    "allow-sync-events",
+    "allow-list-addon-views",
+    "allow-addon-call"
   ]
 }

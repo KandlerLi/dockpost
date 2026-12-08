@@ -32,6 +32,9 @@ The design, add-on model, security model and roadmap are in
 | `crates/stillpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
 | `crates/stillpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
 | `wit/` | The contracts between the core and add-on components, as WIT interfaces (`stillpost:mail`) |
+| `packages/sdk` | `@stillpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
+| `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
+| `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only |
 
 The remaining core services and the first add-ons follow in phase 1.
 
@@ -62,7 +65,13 @@ Requires [rustup](https://rustup.rs) (the toolchain version and the
 
 ```sh
 npm ci
-npm run tauri dev       # the app with live reload
+npm run tauri dev       # the app with live reload for the shell
+```
+
+The app embeds the add-ons when it is compiled, so after changing one, restart
+`npm run tauri dev`.
+
+```sh
 ```
 
 Checks, as CI runs them:

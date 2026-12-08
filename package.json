@@ -8,14 +8,16 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node scripts/build-addons.js && vite",
+    "build": "vite build && node scripts/build-addons.js",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:addons": "node scripts/build-addons.js"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.13.0"
+    "@tauri-apps/api": "2.13.0",
+    "@stillpost/sdk": "0.1.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",
@@ -26,5 +28,8 @@
     "typescript": "6.0.3",
     "vite": "8.4.2",
     "vitest": "5.1.2"
-  }
+  },
+  "workspaces": [
+    "packages/*"
+  ]
 }

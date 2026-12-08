@@ -4269,6 +4269,8 @@ dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
  "serde",
+ "serde_json",
+ "stillpost-addon",
  "stillpost-cache",
  "stillpost-core",
  "stillpost-model",

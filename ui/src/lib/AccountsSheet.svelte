@@ -28,12 +28,12 @@
 
   let dialog: HTMLDialogElement | undefined = $state();
 
-  $effect(() => {
+  $effect(() =>
     onSyncEvents((event) => {
       if (event.error) mailboxes[event.account] = `Sync failed: ${event.error}`;
       else void showMailboxes(event.account);
-    }).catch(() => {});
-  });
+    }),
+  );
 
   $effect(() => {
     if (shell.sheet === "accounts" && dialog && !dialog.open) {

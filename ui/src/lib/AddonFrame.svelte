@@ -1,0 +1,81 @@
+<script lang="ts">
+  import { PROTOCOL, type ConnectMessage, isReady } from "@stillpost/sdk/protocol";
+
+  import { type AddonView, serve, tokens } from "./addons";
+  import { addonCall, onSyncEvents } from "./core";
+
+  let { view }: { view: AddonView } = $props();
+
+  let frame: HTMLIFrameElement | undefined = $state();
+  let stopped = $state(false);
+  let disconnect: (() => void) | undefined;
+
+  /**
+   * Connects the view when it announces itself. A second announcement means a new page
+   * in the frame: the view left its page, so it is stopped, not reconnected.
+   */
+  function onmessage(event: MessageEvent) {
+    if (!frame?.contentWindow || event.source !== frame.contentWindow || !isReady(event.data)) return;
+    if (disconnect) {
+      stop();
+      return;
+    }
+    const { port1, port2 } = new MessageChannel();
+    const connect: ConnectMessage = { type: "stillpost:connect", protocol: PROTOCOL };
+    // The sandboxed view has an opaque origin, so "*" is the only target that reaches it.
+    frame.contentWindow.postMessage(connect, "*", [port2]);
+    const send = serve(port1, view.id, addonCall);
+
+    const root = document.documentElement;
+    const sendTokens = () => send(tokens(getComputedStyle(root)));
+    sendTokens();
+    const theme = new MutationObserver(sendTokens);
+    theme.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", sendTokens);
+    const unsubscribe = view.permissions.includes("mail:read")
+      ? onSyncEvents((data) => send({ kind: "event", name: "mail.synced", data }))
+      : () => {};
+
+    disconnect = () => {
+      theme.disconnect();
+      scheme.removeEventListener("change", sendTokens);
+      unsubscribe();
+      port1.close();
+    };
+  }
+
+  function stop() {
+    disconnect?.();
+    stopped = true;
+  }
+
+  $effect(() => () => disconnect?.());
+</script>
+
+<svelte:window {onmessage} />
+
+{#if stopped}
+  <p class="stopped" role="alert">{view.title} left its page and was stopped.</p>
+{:else}
+  <iframe
+    bind:this={frame}
+    src={view.url}
+    title={view.title}
+    sandbox="allow-scripts"
+    referrerpolicy="no-referrer"
+  ></iframe>
+{/if}
+
+<style>
+  iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+  }
+  .stopped {
+    margin: auto;
+    color: var(--muted);
+  }
+</style>

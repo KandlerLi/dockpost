@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addons;
+
 use std::collections::HashMap;
 use std::error::Error;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -180,6 +182,27 @@ fn list_mailboxes(core: State<'_, AppCore>, id: String) -> Result<Vec<MailboxVie
 }
 
 #[tauri::command]
+fn list_addon_views(addons: State<'_, addons::Addons>) -> Vec<addons::AddonView> {
+    addons.views()
+}
+
+/// A core function called by an add-on view; the core checks the add-on's permissions.
+#[tauri::command]
+async fn addon_call(
+    core: State<'_, AppCore>,
+    addons: State<'_, addons::Addons>,
+    addon: String,
+    method: String,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let manifest = addons
+        .manifest(&addon)
+        .ok_or_else(|| format!("there is no add-on {addon}"))?;
+    core.addon_call(manifest, &method, params)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn sync_events(watchers: State<'_, Watchers>, channel: Channel<SyncEvent>) {
     *watchers
         .channel
@@ -207,6 +230,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let accounts = core.accounts()?;
     app.manage(core);
     app.manage(Watchers::default());
+    app.manage(addons::Addons::built_in()?);
     for account in accounts {
         watch(app.handle(), account.id);
     }
@@ -216,6 +240,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol(addons::SCHEME, |_, request| addons::serve(request))
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             core_info,
@@ -224,7 +249,9 @@ fn main() {
             add_jmap_account_oauth,
             remove_account,
             list_mailboxes,
-            sync_events
+            sync_events,
+            list_addon_views,
+            addon_call
         ])
         .run(tauri::generate_context!())
         .expect("Stillpost failed to start");

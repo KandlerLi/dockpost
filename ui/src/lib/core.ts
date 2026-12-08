@@ -1,5 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+import type { AddonView, CoreCall } from "./addons";
+
 export interface AccountView {
   id: string;
   name: string;
@@ -36,12 +38,26 @@ export interface SyncEvent {
   error: string | null;
 }
 
-/** Hands every sync event to `onEvent`; a later call replaces the earlier listener. */
-export function onSyncEvents(onEvent: (event: SyncEvent) => void): Promise<void> {
-  const channel = new Channel<SyncEvent>();
-  channel.onmessage = onEvent;
-  return invoke("sync_events", { channel });
+const syncListeners = new Set<(event: SyncEvent) => void>();
+let syncChannel: Promise<void> | undefined;
+
+/** Hands every sync event to `listener` until the returned function is called. */
+export function onSyncEvents(listener: (event: SyncEvent) => void): () => void {
+  syncListeners.add(listener);
+  if (!syncChannel) {
+    const channel = new Channel<SyncEvent>();
+    channel.onmessage = (event) => syncListeners.forEach((l) => l(event));
+    syncChannel = invoke<void>("sync_events", { channel }).catch(() => {
+      syncChannel = undefined;
+    });
+  }
+  return () => syncListeners.delete(listener);
 }
+
+export const listAddonViews = () => invoke<AddonView[]>("list_addon_views");
+
+export const addonCall: CoreCall = (addon, method, params) =>
+  invoke("addon_call", { addon, method, params: params ?? null });
 
 /** The message of a rejected core call: the core sends plain strings. */
 export function errorMessage(error: unknown): string {

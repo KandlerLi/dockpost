@@ -6,6 +6,7 @@
 //! allowed for local development).
 
 mod addons;
+mod api;
 mod http;
 mod oauth;
 mod secrets;
@@ -65,6 +66,10 @@ pub enum Error {
     /// The provider add-on reported a failure.
     #[error("{0}")]
     Provider(String),
+    #[error("there is no core function {0}")]
+    UnknownMethod(String),
+    #[error("invalid parameters for {0}")]
+    InvalidParams(String),
     /// An add-on could not be loaded or crashed.
     #[error("add-on error: {0}")]
     Addon(String),

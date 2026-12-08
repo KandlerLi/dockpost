@@ -1,12 +1,20 @@
 <script lang="ts">
   import AccountsSheet from "./lib/AccountsSheet.svelte";
+  import AddonFrame from "./lib/AddonFrame.svelte";
+  import type { AddonView } from "./lib/addons";
   import CommandPalette from "./lib/CommandPalette.svelte";
   import { shortcutLabel } from "./lib/commands";
+  import { listAddonViews } from "./lib/core";
   import Logo from "./lib/Logo.svelte";
   import Rail from "./lib/Rail.svelte";
   import { shell } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
+
+  let mailView: AddonView | undefined = $state();
+  listAddonViews()
+    .then((views) => (mailView = views.find((v) => v.slot === "mail.view")))
+    .catch(() => {});
 
   function onKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -21,11 +29,15 @@
 <div class="shell">
   <Rail />
   <main data-dock="main">
-    <div class="empty">
-      <div class="mark"><Logo size={56} /></div>
-      <h1>Nothing here yet</h1>
-      <p>Add-ons fill this space. Press <kbd>{shortcut}</kbd> for commands.</p>
-    </div>
+    {#if mailView}
+      <AddonFrame view={mailView} />
+    {:else}
+      <div class="empty">
+        <div class="mark"><Logo size={56} /></div>
+        <h1>Nothing here yet</h1>
+        <p>Add-ons fill this space. Press <kbd>{shortcut}</kbd> for commands.</p>
+      </div>
+    {/if}
   </main>
 </div>
 

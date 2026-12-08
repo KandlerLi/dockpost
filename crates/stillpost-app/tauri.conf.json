@@ -27,6 +27,7 @@
         "img-src": "'self' data:",
         "font-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost",
+        "frame-src": "stillpost-addon: http://stillpost-addon.localhost",
         "base-uri": "'none'",
         "form-action": "'none'",
         "frame-ancestors": "'none'"
@@ -38,6 +39,7 @@
         "img-src": "'self' data:",
         "font-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost ws://localhost:1420",
+        "frame-src": "stillpost-addon: http://stillpost-addon.localhost",
         "base-uri": "'none'",
         "form-action": "'none'"
       },
