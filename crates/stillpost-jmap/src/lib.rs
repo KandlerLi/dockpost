@@ -1,0 +1,17 @@
+//! A sans-IO JMAP client for mail (RFC 8620, RFC 8621).
+//!
+//! The crate builds request bodies and parses response bodies; the caller does
+//! the authenticated HTTP. Fetch the session from `/.well-known/jmap`, parse it
+//! with [`Session::parse`], POST [`Request::to_json`] to [`Session::api_url`]
+//! and read the results with [`Response::get`].
+
+mod mail;
+mod request;
+mod session;
+
+pub use mail::{
+    ChangesResponse, EMAIL_SUMMARY_PROPERTIES, EmailAddress, EmailQuery, EmailSummary, GetResponse,
+    Mailbox, QueryResponse,
+};
+pub use request::{CallId, Error, Request, Response};
+pub use session::{Account, CORE, MAIL, Session};

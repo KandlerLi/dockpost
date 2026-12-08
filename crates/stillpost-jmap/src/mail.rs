@@ -1,0 +1,292 @@
+use std::collections::HashMap;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{CallId, MAIL, Request};
+
+/// The properties [`EmailSummary`] reads, for message lists.
+pub const EMAIL_SUMMARY_PROPERTIES: &[&str] = &[
+    "id",
+    "blobId",
+    "threadId",
+    "mailboxIds",
+    "keywords",
+    "from",
+    "to",
+    "subject",
+    "receivedAt",
+    "preview",
+    "size",
+    "hasAttachment",
+];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mailbox {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+    pub role: Option<String>,
+    pub sort_order: u32,
+    pub total_emails: u64,
+    pub unread_emails: u64,
+    pub total_threads: u64,
+    pub unread_threads: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct EmailAddress {
+    pub name: Option<String>,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailSummary {
+    pub id: String,
+    pub blob_id: String,
+    pub thread_id: String,
+    pub mailbox_ids: HashMap<String, bool>,
+    pub keywords: HashMap<String, bool>,
+    pub from: Option<Vec<EmailAddress>>,
+    pub to: Option<Vec<EmailAddress>>,
+    pub subject: Option<String>,
+    pub received_at: String,
+    pub preview: String,
+    pub size: u64,
+    pub has_attachment: bool,
+}
+
+impl EmailSummary {
+    pub fn is_unread(&self) -> bool {
+        !self.keywords.contains_key("$seen")
+    }
+}
+
+/// The result of a `Foo/get` call.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetResponse<T> {
+    pub account_id: String,
+    pub state: String,
+    pub list: Vec<T>,
+    pub not_found: Vec<String>,
+}
+
+/// The result of a `Foo/changes` call.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangesResponse {
+    pub account_id: String,
+    pub old_state: String,
+    pub new_state: String,
+    pub has_more_changes: bool,
+    pub created: Vec<String>,
+    pub updated: Vec<String>,
+    pub destroyed: Vec<String>,
+}
+
+/// The result of a `Foo/query` call.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryResponse {
+    pub account_id: String,
+    pub query_state: String,
+    pub can_calculate_changes: bool,
+    pub position: u64,
+    pub ids: Vec<String>,
+    pub total: Option<u64>,
+}
+
+/// One page of a mailbox's messages, newest first.
+#[derive(Debug, Clone, Default)]
+pub struct EmailQuery {
+    pub in_mailbox: Option<String>,
+    pub collapse_threads: bool,
+    pub position: u64,
+    pub limit: u64,
+}
+
+impl Request {
+    pub fn mailbox_get(&mut self, account_id: &str) -> CallId {
+        self.using(MAIL);
+        self.call("Mailbox/get", json!({ "accountId": account_id, "ids": null }))
+    }
+
+    pub fn mailbox_changes(&mut self, account_id: &str, since_state: &str) -> CallId {
+        self.using(MAIL);
+        self.call(
+            "Mailbox/changes",
+            json!({ "accountId": account_id, "sinceState": since_state }),
+        )
+    }
+
+    pub fn email_query(&mut self, account_id: &str, query: &EmailQuery) -> CallId {
+        self.using(MAIL);
+        let filter = query
+            .in_mailbox
+            .as_ref()
+            .map(|id| json!({ "inMailbox": id }));
+        self.call(
+            "Email/query",
+            json!({
+                "accountId": account_id,
+                "filter": filter,
+                "sort": [{ "property": "receivedAt", "isAscending": false }],
+                "collapseThreads": query.collapse_threads,
+                "position": query.position,
+                "limit": query.limit,
+                "calculateTotal": true,
+            }),
+        )
+    }
+
+    /// `Email/get` for the IDs another call returns in the same request: pass
+    /// `query.reference("Email/query", "/ids")` or
+    /// `changes.reference("Email/changes", "/updated")`.
+    pub fn email_get_summaries(&mut self, account_id: &str, ids: Value) -> CallId {
+        self.using(MAIL);
+        self.call(
+            "Email/get",
+            json!({
+                "accountId": account_id,
+                "#ids": ids,
+                "properties": EMAIL_SUMMARY_PROPERTIES,
+            }),
+        )
+    }
+
+    pub fn email_changes(&mut self, account_id: &str, since_state: &str) -> CallId {
+        self.using(MAIL);
+        self.call(
+            "Email/changes",
+            json!({ "accountId": account_id, "sinceState": since_state }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CORE, Response};
+
+    #[test]
+    fn queries_a_mailbox_and_fetches_summaries_in_one_request() {
+        let mut request = Request::new();
+        let query = request.email_query(
+            "A13824",
+            &EmailQuery {
+                in_mailbox: Some("inbox-id".to_owned()),
+                collapse_threads: true,
+                position: 0,
+                limit: 50,
+            },
+        );
+        request.email_get_summaries("A13824", query.reference("Email/query", "/ids"));
+
+        let body: Value = serde_json::from_str(&request.to_json()).unwrap();
+        assert_eq!(body["using"], json!([CORE, MAIL]));
+        assert_eq!(body["methodCalls"][0][1]["filter"], json!({ "inMailbox": "inbox-id" }));
+        assert_eq!(body["methodCalls"][1][0], "Email/get");
+        assert_eq!(
+            body["methodCalls"][1][1]["#ids"],
+            json!({ "resultOf": "c0", "name": "Email/query", "path": "/ids" })
+        );
+        assert_eq!(
+            body["methodCalls"][1][1]["properties"],
+            json!(EMAIL_SUMMARY_PROPERTIES)
+        );
+    }
+
+    #[test]
+    fn fetches_changed_emails_by_reference() {
+        let mut request = Request::new();
+        let changes = request.email_changes("A13824", "s1");
+        request.email_get_summaries("A13824", changes.reference("Email/changes", "/updated"));
+
+        let body: Value = serde_json::from_str(&request.to_json()).unwrap();
+        assert_eq!(
+            body["methodCalls"][1][1]["#ids"],
+            json!({ "resultOf": "c0", "name": "Email/changes", "path": "/updated" })
+        );
+    }
+
+    #[test]
+    fn reads_mailboxes_query_results_and_summaries() {
+        let mut request = Request::new();
+        let mailboxes = request.mailbox_get("A13824");
+        let query = request.email_query("A13824", &EmailQuery::default());
+        let emails = request.email_get_summaries("A13824", query.reference("Email/query", "/ids"));
+
+        let response = Response::parse(
+            r#"{
+                "methodResponses": [
+                    ["Mailbox/get", {
+                        "accountId": "A13824", "state": "m1", "notFound": [],
+                        "list": [{
+                            "id": "inbox-id", "name": "Inbox", "parentId": null, "role": "inbox",
+                            "sortOrder": 1, "totalEmails": 2, "unreadEmails": 1,
+                            "totalThreads": 2, "unreadThreads": 1,
+                            "myRights": {}, "isSubscribed": true
+                        }]
+                    }, "c0"],
+                    ["Email/query", {
+                        "accountId": "A13824", "queryState": "q1", "canCalculateChanges": true,
+                        "position": 0, "ids": ["e1"], "total": 1
+                    }, "c1"],
+                    ["Email/get", {
+                        "accountId": "A13824", "state": "e-state", "notFound": [],
+                        "list": [{
+                            "id": "e1", "blobId": "b1", "threadId": "t1",
+                            "mailboxIds": { "inbox-id": true }, "keywords": {},
+                            "from": [{ "name": "Joe Bloggs", "email": "joe@example.com" }],
+                            "to": [{ "name": null, "email": "jane@example.com" }],
+                            "subject": "Lunch?", "receivedAt": "2026-12-08T09:30:00Z",
+                            "preview": "Shall we meet at noon?", "size": 1840, "hasAttachment": false
+                        }]
+                    }, "c2"]
+                ],
+                "sessionState": "75128aab4b1b"
+            }"#,
+        )
+        .unwrap();
+
+        let mailboxes: GetResponse<Mailbox> = response.get(&mailboxes).unwrap();
+        assert_eq!(mailboxes.list[0].role.as_deref(), Some("inbox"));
+        assert_eq!(mailboxes.list[0].unread_emails, 1);
+
+        let query: QueryResponse = response.get(&query).unwrap();
+        assert_eq!((query.ids, query.total), (vec!["e1".to_owned()], Some(1)));
+
+        let emails: GetResponse<EmailSummary> = response.get(&emails).unwrap();
+        let email = &emails.list[0];
+        assert!(email.is_unread());
+        assert_eq!(email.from.as_ref().unwrap()[0].email, "joe@example.com");
+        assert_eq!(email.to.as_ref().unwrap()[0].name, None);
+    }
+
+    #[test]
+    fn reads_changes() {
+        let mut request = Request::new();
+        let changes = request.mailbox_changes("A13824", "m1");
+        let response = Response::parse(
+            r#"{
+                "methodResponses": [
+                    ["Mailbox/changes", {
+                        "accountId": "A13824", "oldState": "m1", "newState": "m2",
+                        "hasMoreChanges": false, "created": ["new-id"], "updated": [],
+                        "destroyed": ["old-id"], "updatedProperties": null
+                    }, "c0"]
+                ],
+                "sessionState": "75128aab4b1b"
+            }"#,
+        )
+        .unwrap();
+
+        let changes: ChangesResponse = response.get(&changes).unwrap();
+        assert_eq!(changes.new_state, "m2");
+        assert_eq!(changes.created, ["new-id"]);
+        assert_eq!(changes.destroyed, ["old-id"]);
+    }
+}

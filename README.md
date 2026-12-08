@@ -24,6 +24,7 @@ The design, add-on model, security model and roadmap are in
 | Path | What it is |
 | --- | --- |
 | `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions |
+| `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync |
 
 The Tauri shell, the core services and the first add-ons follow in phase 1.
 
