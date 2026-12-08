@@ -1,0 +1,133 @@
+package stillpost:mail@0.1.0;
+
+/// HTTP on an add-on's behalf, provided by the core. The core allows only the
+/// origin of the account being served, with its credentials attached, and the
+/// hosts in the add-on's manifest, without them. Only HTTPS, except on loopback.
+interface http {
+    enum method {
+        get,
+        post,
+    }
+
+    record request {
+        method: method,
+        url: string,
+        /// A JSON body.
+        body: option<string>,
+    }
+
+    record response {
+        status: u16,
+        body: string,
+    }
+
+    variant error {
+        /// The URL is outside what this add-on may reach.
+        not-permitted(string),
+        /// The request did not complete.
+        failed(string),
+    }
+
+    /// Redirects are returned, not followed. The core renews expired tokens itself.
+    send: func(request: request) -> result<response, error>;
+}
+
+/// Implemented by mail providers: they turn a backend into the core's mail model.
+interface store {
+    record account {
+        /// The provider's own id for the account, such as a JMAP account id.
+        remote-id: string,
+        /// The URL the account was signed in at.
+        server: string,
+    }
+
+    enum role {
+        inbox,
+        archive,
+        drafts,
+        sent,
+        junk,
+        trash,
+    }
+
+    record mailbox {
+        id: string,
+        name: string,
+        parent: option<string>,
+        role: option<role>,
+        sort-order: u32,
+        total: u64,
+        unread: u64,
+    }
+
+    record address {
+        name: option<string>,
+        email: string,
+    }
+
+    record %flags {
+        seen: bool,
+        flagged: bool,
+        answered: bool,
+        draft: bool,
+    }
+
+    record email {
+        id: string,
+        thread: string,
+        mailboxes: list<string>,
+        %flags: %flags,
+        %from: list<address>,
+        to: list<address>,
+        subject: string,
+        /// Milliseconds since the Unix epoch.
+        received-at: s64,
+        preview: string,
+        size: u64,
+        has-attachment: bool,
+    }
+
+    /// The provider's own sync states, stored by the core between syncs.
+    /// `none` asks for everything from scratch.
+    record states {
+        mailboxes: option<string>,
+        emails: option<string>,
+    }
+
+    record changes {
+        /// `mailboxes` is the complete set: the core drops every other cached mailbox.
+        mailboxes-complete: bool,
+        mailboxes: list<mailbox>,
+        removed-mailboxes: list<string>,
+        /// The core drops every cached email before applying `emails`.
+        emails-reset: bool,
+        emails: list<email>,
+        removed-emails: list<string>,
+        states: states,
+        /// More changes are waiting: the core calls `sync` again with `states`.
+        more: bool,
+    }
+
+    variant error {
+        /// The server rejected the account's credentials.
+        unauthorized,
+        /// The provider tried to reach a URL it may not.
+        not-permitted(string),
+        failed(string),
+    }
+
+    /// One round of changes since `states`.
+    sync: func(account: account, states: states) -> result<changes, error>;
+
+    /// A server-sent events URL that announces changes, if the server has one.
+    push-url: func(account: account) -> result<option<string>, error>;
+
+    /// Whether a server-sent event means the account has changes to sync.
+    is-change: func(account: account, event: string, data: string) -> bool;
+}
+
+/// A mail provider add-on.
+world provider {
+    import http;
+    export store;
+}

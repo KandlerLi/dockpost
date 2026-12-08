@@ -38,7 +38,7 @@ pub struct HttpResponse {
 pub struct HttpError(pub String);
 
 /// Sends one request without following redirects; the core decides where credentials may go.
-pub trait Transport: Send + Sync {
+pub trait Transport: Send + Sync + 'static {
     fn send(
         &self,
         request: HttpRequest,

@@ -29,6 +29,9 @@ The design, add-on model, security model and roadmap are in
 | `crates/stillpost-model` | The provider-neutral mail model: accounts, mailboxes, threads, emails, attachments |
 | `crates/stillpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
 | `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
+| `crates/stillpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
+| `crates/stillpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
+| `wit/` | The contracts between the core and add-on components, as WIT interfaces (`stillpost:mail`) |
 
 The remaining core services and the first add-ons follow in phase 1.
 
@@ -53,8 +56,8 @@ hostnames: no scheme, port or wildcard.
 
 ## Development
 
-Requires [rustup](https://rustup.rs) (the toolchain version is pinned in
-`rust-toolchain.toml`), Node.js 22.12 or later, and Tauri's
+Requires [rustup](https://rustup.rs) (the toolchain version and the
+`wasm32-wasip2` target are pinned in `rust-toolchain.toml`), Node.js 22.12 or later, and Tauri's
 [system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh

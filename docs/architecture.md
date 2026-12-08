@@ -225,6 +225,18 @@ and, if the user chooses, its local data.
 - Add-ons never see tokens or passwords. Providers receive authenticated HTTP
   from the core.
 
+**How the host enforces it.** Contracts are WIT interfaces in `wit/`. A
+provider component is linked against exactly two things: the core's `http`
+interface and the WASI basics Rust's standard library needs (clocks, random,
+standard streams, with an empty context). Filesystem and socket interfaces
+are not linked at all, so a component that imports them does not load.
+`http` lets a provider reach the origin of the account it serves, with the
+account's credentials attached by the core, and the hosts in its manifest,
+without them; everything else is refused, and only HTTPS is allowed outside
+loopback. When the server rejects a token, the core renews it and retries
+once. The host checks the manifest before loading: a component must provide
+the contract it is loaded for.
+
 ### Distribution
 
 - A registry as a Git repository: a JSON index updated by pull request; the
@@ -369,8 +381,10 @@ sync engine keeps that cache in step with each provider.
 
 ### Sync
 
-Each account has one background watcher in the core. For JMAP it works like
-this:
+Each account has one background watcher in the core. The provider component
+works out what changed and returns it in the neutral model of the
+`stillpost:mail/store` contract; the core stores it and runs the push
+connection. For JMAP it works like this:
 
 1. **First sync:** all mailboxes and the newest 500 email summaries, in one
    request. Older mail is loaded on demand.
@@ -380,9 +394,11 @@ this:
    more changes. When the server can no longer compute changes from the
    stored state (`cannotCalculateChanges`), that type starts over with a
    first sync.
-3. **Push:** after each sync the watcher opens the session's EventSource and
-   syncs again on every `StateChange` for the account's mail. Changes that
-   arrive during a sync are coalesced into one follow-up sync.
+3. **Push:** after each sync the watcher asks the provider for a push URL
+   (JMAP: the session's EventSource), listens on it, and syncs again whenever
+   the provider says an event is a change (JMAP: a `StateChange` for the
+   account's mail). Events that arrive during a sync are coalesced into one
+   follow-up sync.
 4. **Fallback:** a server without EventSource is polled every five minutes.
    A failed connection is retried after 15 seconds, doubling up to five
    minutes, and every retry starts with a sync, so no change waits for push.

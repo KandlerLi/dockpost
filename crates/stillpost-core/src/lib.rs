@@ -5,12 +5,13 @@
 //! API URL its session names, and only over HTTPS (plain HTTP on loopback is
 //! allowed for local development).
 
+mod addons;
 mod http;
 mod oauth;
 mod secrets;
 mod sync;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use stillpost_cache::Cache;
 use stillpost_jmap::Session;
@@ -59,6 +60,14 @@ pub enum Error {
     Cache(#[from] stillpost_cache::Error),
     #[error("unexpected server response: {0}")]
     Jmap(#[from] stillpost_jmap::Error),
+    #[error("{0}")]
+    NotPermitted(String),
+    /// The provider add-on reported a failure.
+    #[error("{0}")]
+    Provider(String),
+    /// An add-on could not be loaded or crashed.
+    #[error("add-on error: {0}")]
+    Addon(String),
 }
 
 impl From<keyring_core::Error> for Error {
@@ -77,17 +86,20 @@ pub struct OAuthProvider {
     pub client_id: Option<String>,
 }
 
-pub struct Core<T> {
+pub struct Core<T: Transport> {
     cache: Mutex<Cache>,
-    http: T,
+    http: Arc<T>,
+    jmap: addons::Provider<T>,
 }
 
 impl<T: Transport> Core<T> {
-    pub fn new(cache: Cache, http: T) -> Self {
-        Self {
+    /// Fails only if the built-in provider add-ons cannot be loaded.
+    pub fn new(cache: Cache, http: T) -> Result<Self, Error> {
+        Ok(Self {
             cache: Mutex::new(cache),
-            http,
-        }
+            http: Arc::new(http),
+            jmap: addons::Provider::jmap()?,
+        })
     }
 
     /// Signs in to a JMAP server with a username and an (app) password.
@@ -124,13 +136,13 @@ impl<T: Transport> Core<T> {
             _ => Url::parse(&session.origin().ascii_serialization())
                 .map_err(|_| Error::InvalidServer(server.to_owned()))?,
         };
-        let metadata = oauth::discover(&self.http, &issuer).await?;
+        let metadata = oauth::discover(&*self.http, &issuer).await?;
         let loopback = oauth::Loopback::bind().await?;
         let client_id = match provider.client_id.as_deref().map(str::trim) {
             Some(id) if !id.is_empty() => id.to_owned(),
             _ => match &metadata.registration_endpoint {
                 Some(endpoint) => {
-                    oauth::register(&self.http, endpoint, &loopback.redirect_uri).await?
+                    oauth::register(&*self.http, endpoint, &loopback.redirect_uri).await?
                 }
                 None => return Err(Error::OAuthUnsupported(issuer.to_string())),
             },
@@ -149,7 +161,7 @@ impl<T: Transport> Core<T> {
         let redirect_uri = loopback.redirect_uri.clone();
         let code = loopback.code(&state).await?;
         let tokens = oauth::exchange_code(
-            &self.http,
+            &*self.http,
             &metadata.token_endpoint,
             &client_id,
             &code,
@@ -207,7 +219,7 @@ impl<T: Transport> Core<T> {
             && let Ok(endpoint) = Url::parse(&endpoint)
         {
             let token = refresh_token.unwrap_or(access_token);
-            oauth::revoke(&self.http, &endpoint, &client_id, &token).await;
+            oauth::revoke(&*self.http, &endpoint, &client_id, &token).await;
         }
         secrets::delete(id)?;
         self.cache().remove_account(id)?;
@@ -217,38 +229,6 @@ impl<T: Transport> Core<T> {
     /// The cached mailboxes of an account, as of its last sync.
     pub fn mailboxes(&self, id: &AccountId) -> Result<Vec<Mailbox>, Error> {
         Ok(self.cache().mailboxes(id)?)
-    }
-
-    /// The stored credentials, refreshed first when they are about to expire or `force` is set.
-    async fn credentials(&self, id: &AccountId, force: bool) -> Result<Credentials, Error> {
-        let credentials = secrets::load(id)?;
-        if !(force || credentials.expiring(oauth::now())) {
-            return Ok(credentials);
-        }
-        let Credentials::OAuth {
-            client_id,
-            token_endpoint,
-            revocation_endpoint,
-            refresh_token: Some(refresh_token),
-            ..
-        } = credentials
-        else {
-            return Ok(credentials);
-        };
-        let endpoint = Url::parse(&token_endpoint)
-            .map_err(|_| Error::InvalidServer(token_endpoint.clone()))?;
-        let tokens = oauth::refresh(&self.http, &endpoint, &client_id, &refresh_token).await?;
-        let refreshed = Credentials::OAuth {
-            client_id,
-            token_endpoint,
-            revocation_endpoint,
-            expires_at: tokens.expires_at(),
-            access_token: tokens.access_token,
-            // Servers that rotate refresh tokens send a new one; others keep the old one valid.
-            refresh_token: Some(tokens.refresh_token.unwrap_or(refresh_token)),
-        };
-        secrets::store(id, &refreshed)?;
-        Ok(refreshed)
     }
 
     fn cache(&self) -> MutexGuard<'_, Cache> {
@@ -304,28 +284,42 @@ impl<T: Transport> Core<T> {
         }
         Err(Error::TooManyRedirects)
     }
+}
 
-    async fn post(
-        &self,
-        url: Url,
-        credentials: &Credentials,
-        body: String,
-    ) -> Result<String, Error> {
-        let response = self
-            .http
-            .send(HttpRequest {
-                method: Method::Post,
-                url,
-                authorization: Some(credentials.authorization()),
-                body: Some(Body::Json(body)),
-            })
-            .await?;
-        match response.status {
-            200 => Ok(response.body),
-            401 | 403 => Err(Error::Unauthorized),
-            status => Err(Error::HttpStatus(status)),
-        }
+/// The stored credentials, refreshed first when they are about to expire or `force` is set.
+async fn credentials<T: Transport>(
+    http: &T,
+    id: &AccountId,
+    force: bool,
+) -> Result<Credentials, Error> {
+    let credentials = secrets::load(id)?;
+    if !(force || credentials.expiring(oauth::now())) {
+        return Ok(credentials);
     }
+    let Credentials::OAuth {
+        client_id,
+        token_endpoint,
+        revocation_endpoint,
+        refresh_token: Some(refresh_token),
+        ..
+    } = credentials
+    else {
+        return Ok(credentials);
+    };
+    let endpoint =
+        Url::parse(&token_endpoint).map_err(|_| Error::InvalidServer(token_endpoint.clone()))?;
+    let tokens = oauth::refresh(http, &endpoint, &client_id, &refresh_token).await?;
+    let refreshed = Credentials::OAuth {
+        client_id,
+        token_endpoint,
+        revocation_endpoint,
+        expires_at: tokens.expires_at(),
+        access_token: tokens.access_token,
+        // Servers that rotate refresh tokens send a new one; others keep the old one valid.
+        refresh_token: Some(tokens.refresh_token.unwrap_or(refresh_token)),
+    };
+    secrets::store(id, &refreshed)?;
+    Ok(refreshed)
 }
 
 fn session_url(server: &str) -> Result<Url, Error> {

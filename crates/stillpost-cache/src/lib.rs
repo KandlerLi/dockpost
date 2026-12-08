@@ -120,6 +120,14 @@ impl Cache {
         Ok(())
     }
 
+    pub fn remove_sync_state(&self, account: &AccountId, collection: &str) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM sync_state WHERE account = ?1 AND collection = ?2",
+            params![account.0, collection],
+        )?;
+        Ok(())
+    }
+
     pub fn upsert_mailboxes(&mut self, mailboxes: &[Mailbox]) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
         for m in mailboxes {

@@ -131,7 +131,7 @@ fn server(host: &str) -> FakeServer {
 
 fn core(server: FakeServer) -> Core<FakeServer> {
     mock_keychain();
-    Core::new(Cache::open_in_memory().unwrap(), server)
+    Core::new(Cache::open_in_memory().unwrap(), server).unwrap()
 }
 
 #[tokio::test]
@@ -142,7 +142,8 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
     let core = Core::new(
         Cache::open(&dir.join("cache.db")).unwrap(),
         server("add.example.com"),
-    );
+    )
+    .unwrap();
 
     let account = core
         .add_jmap_account(
@@ -616,6 +617,9 @@ async fn later_syncs_apply_only_the_changes() {
         emails("s2", &[("e1", "Hello again")]),
     ]);
     let rest = jmap(&[
+        changes("Mailbox", "m2", "m2", false, [&[], &[], &[]]),
+        mailboxes("m2", &[]),
+        mailboxes("m2", &[]),
         changes("Email", "s2", "s3", false, [&["e4"], &[], &[]]),
         emails("s3", &[("e4", "Later")]),
         emails("s3", &[]),
@@ -647,7 +651,7 @@ async fn later_syncs_apply_only_the_changes() {
     );
     let bodies = core.http.bodies.lock().unwrap();
     assert!(bodies[bodies.len() - 2].contains(r#""sinceState":"s1""#));
-    assert!(!bodies[bodies.len() - 1].contains("Mailbox/changes"));
+    assert!(bodies[bodies.len() - 1].contains(r#""sinceState":"s2""#));
 }
 
 #[tokio::test]
@@ -665,7 +669,13 @@ async fn starts_over_when_the_server_cannot_calculate_changes() {
         serde_json::json!(["error", { "type": "invalidResultReference" }]),
         serde_json::json!(["error", { "type": "invalidResultReference" }]),
     ]);
-    let fresh = jmap(&[query(&["e9"]), emails("s9", &[("e9", "Fresh")])]);
+    let fresh = jmap(&[
+        changes("Mailbox", "m1", "m1", false, [&[], &[], &[]]),
+        mailboxes("m1", &[]),
+        mailboxes("m1", &[]),
+        query(&["e9"]),
+        emails("s9", &[("e9", "Fresh")]),
+    ]);
     let server = server("sync.example.com")
         .route(API, 200, None, &first)
         .route(API, 200, None, &expired)
@@ -747,4 +757,81 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
         ]
     );
     assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Pushed"));
+}
+
+#[tokio::test]
+async fn the_provider_cannot_reach_another_origin() {
+    // After sign-in, the session names an API on another host.
+    let elsewhere = session("sync.example.com").replace(
+        "https://sync.example.com/jmap/",
+        "https://evil.example.com/",
+    );
+    let server = server("sync.example.com").route(
+        "GET https://sync.example.com/jmap/session",
+        200,
+        None,
+        &elsewhere,
+    );
+    let core = core(server);
+    let id = core
+        .add_jmap_account("sync.example.com", "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap()
+        .id;
+
+    let error = core.sync_account(&id).await.unwrap_err();
+
+    assert!(matches!(&error, Error::NotPermitted(reason) if reason.contains("evil.example.com")));
+    assert!(
+        core.http
+            .requests()
+            .iter()
+            .all(|(request, _)| !request.contains("evil.example.com"))
+    );
+}
+
+const RENEW_API: &str = "POST https://renew.example.com/jmap/";
+
+#[tokio::test]
+async fn renews_a_rejected_token_and_retries_once() {
+    let first = jmap(&[mailboxes("m1", &[]), query(&[]), emails("s1", &[])]);
+    let core = core(
+        oauth_server("renew.example.com")
+            .route(RENEW_API, 401, None, "")
+            .route(RENEW_API, 200, None, &first),
+    );
+    let account = core
+        .add_jmap_account("renew.example.com", "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+    secrets::store(
+        &account.id,
+        &Credentials::OAuth {
+            client_id: "registered-client".to_owned(),
+            token_endpoint: "https://id.example.com/token".to_owned(),
+            revocation_endpoint: None,
+            access_token: Secret::new("revoked"),
+            refresh_token: Some(Secret::new("rt-0")),
+            expires_at: None,
+        },
+    )
+    .unwrap();
+
+    core.sync_account(&account.id).await.unwrap();
+
+    let posts: Vec<_> = core
+        .http
+        .requests()
+        .into_iter()
+        .filter(|(request, _)| request == RENEW_API)
+        .map(|(_, authorization)| authorization.unwrap())
+        .collect();
+    assert_eq!(posts, ["Bearer revoked", "Bearer at-1"]);
+    assert_eq!(
+        core.cache()
+            .sync_state(&account.id, "Email")
+            .unwrap()
+            .as_deref(),
+        Some("s1")
+    );
 }
