@@ -111,7 +111,10 @@ pub struct EmailQuery {
 impl Request {
     pub fn mailbox_get(&mut self, account_id: &str) -> CallId {
         self.using(MAIL);
-        self.call("Mailbox/get", json!({ "accountId": account_id, "ids": null }))
+        self.call(
+            "Mailbox/get",
+            json!({ "accountId": account_id, "ids": null }),
+        )
     }
 
     pub fn mailbox_changes(&mut self, account_id: &str, since_state: &str) -> CallId {
@@ -187,7 +190,10 @@ mod tests {
 
         let body: Value = serde_json::from_str(&request.to_json()).unwrap();
         assert_eq!(body["using"], json!([CORE, MAIL]));
-        assert_eq!(body["methodCalls"][0][1]["filter"], json!({ "inMailbox": "inbox-id" }));
+        assert_eq!(
+            body["methodCalls"][0][1]["filter"],
+            json!({ "inMailbox": "inbox-id" })
+        );
         assert_eq!(body["methodCalls"][1][0], "Email/get");
         assert_eq!(
             body["methodCalls"][1][1]["#ids"],

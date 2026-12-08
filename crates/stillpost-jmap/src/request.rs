@@ -157,7 +157,10 @@ mod tests {
         )
         .unwrap();
 
-        let Err(Error::Method { kind, description, .. }) = response.get::<Value>(&failed) else {
+        let Err(Error::Method {
+            kind, description, ..
+        }) = response.get::<Value>(&failed)
+        else {
             panic!("expected a method error");
         };
         assert_eq!(kind, "accountNotFound");
