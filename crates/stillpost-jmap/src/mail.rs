@@ -42,6 +42,8 @@ pub struct EmailAddress {
     pub email: String,
 }
 
+/// Display-only properties may be missing: some servers omit them for some messages,
+/// and one such message must not fail the whole list.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailSummary {
@@ -49,13 +51,17 @@ pub struct EmailSummary {
     pub blob_id: String,
     pub thread_id: String,
     pub mailbox_ids: HashMap<String, bool>,
+    #[serde(default)]
     pub keywords: HashMap<String, bool>,
     pub from: Option<Vec<EmailAddress>>,
     pub to: Option<Vec<EmailAddress>>,
     pub subject: Option<String>,
     pub received_at: Timestamp,
+    #[serde(default)]
     pub preview: String,
+    #[serde(default)]
     pub size: u64,
+    #[serde(default)]
     pub has_attachment: bool,
 }
 
@@ -307,6 +313,19 @@ mod tests {
         assert_eq!(email.received_at.to_string(), "2026-12-08T09:30:00Z");
         assert_eq!(email.from.as_ref().unwrap()[0].email, "joe@example.com");
         assert_eq!(email.to.as_ref().unwrap()[0].name, None);
+    }
+
+    #[test]
+    fn tolerates_summaries_without_display_properties() {
+        let summary: EmailSummary = serde_json::from_value(json!({
+            "id": "e1", "blobId": "b1", "threadId": "t1",
+            "mailboxIds": { "inbox-id": true }, "receivedAt": "2026-12-01T09:00:00Z"
+        }))
+        .unwrap();
+
+        assert_eq!(summary.preview, "");
+        assert_eq!(summary.subject, None);
+        assert!(summary.keywords.is_empty());
     }
 
     #[test]
