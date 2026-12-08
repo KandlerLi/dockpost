@@ -26,7 +26,10 @@ pub enum Error {
     InvalidServer(String),
     #[error("{0} is not encrypted; use an https:// address")]
     InsecureServer(String),
-    #[error("the server redirected to {0}; enter that address instead")]
+    #[error(
+        "the server sent the sign-in to another address ({0}), probably a login page in front \
+         of it; enter the mail server's own address instead"
+    )]
     CrossOriginRedirect(String),
     #[error("the server redirected too many times")]
     TooManyRedirects,
@@ -171,7 +174,14 @@ impl<T: Transport> Core<T> {
                 })
                 .await?;
             match response.status {
-                200 => return Ok((url, Session::parse(&response.body)?)),
+                200 => {
+                    let session = Session::parse(&response.body)?;
+                    // Some servers answer rejected credentials with an anonymous session.
+                    if session.username.is_empty() {
+                        return Err(Error::Unauthorized);
+                    }
+                    return Ok((url, session));
+                }
                 301 | 302 | 303 | 307 | 308 => {
                     let next = response
                         .location

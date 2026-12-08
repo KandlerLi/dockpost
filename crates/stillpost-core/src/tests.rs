@@ -150,6 +150,26 @@ async fn never_sends_credentials_to_another_origin() {
 }
 
 #[tokio::test]
+async fn treats_an_anonymous_session_as_a_rejected_sign_in() {
+    let anonymous =
+        session("anon.example.com").replace(r#""username":"jane@example.com""#, r#""username":"""#);
+    let core = core(FakeServer::default().route(
+        "GET https://anon.example.com/.well-known/jmap",
+        200,
+        None,
+        &anonymous,
+    ));
+
+    let error = core
+        .add_jmap_account("anon.example.com", "jane", Secret::new("wrong"))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, Error::Unauthorized));
+    assert!(core.accounts().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn refuses_plain_http_except_on_loopback() {
     let core = core(FakeServer::default());
 
