@@ -2,13 +2,15 @@
 //! ([ADR 3](../../../docs/decisions/0003-wasmtime-component-model-for-add-on-logic.md))
 //! and grants each one only what its manifest declares.
 
+use std::future::Future;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use stillpost_addon::Manifest;
 use stillpost_model::{Account, AccountId, Address, Email, Flags, Mailbox, Role, Timestamp};
 use url::{Origin, Url};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Engine, Store};
+use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::http::{Body, HttpRequest, Method, Transport};
@@ -29,9 +31,107 @@ use bindings::stillpost::mail::http;
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_JMAP_PROVIDER"));
 
-fn engine() -> &'static Engine {
+/// The largest response body handed to a component.
+const MAX_RESPONSE: usize = 64 << 20;
+
+pub(crate) fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(Engine::default)
+    ENGINE.get_or_init(|| {
+        let mut config = Config::new();
+        config.consume_fuel(true);
+        Engine::new(&config).expect("a valid engine configuration")
+    })
+}
+
+/// What one call into a component may consume.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// Roughly WebAssembly instructions; time spent waiting on the network is free.
+    pub(crate) fuel: u64,
+    pub(crate) memory: usize,
+    /// Wall-clock time, network included.
+    pub(crate) time: Duration,
+}
+
+impl Limits {
+    pub(crate) const PROVIDER: Self = Self {
+        // A first sync of 500 emails takes about 25 million.
+        fuel: 5_000_000_000,
+        memory: 256 << 20,
+        time: Duration::from_secs(300),
+    };
+}
+
+/// The most table elements (function references and resources) one instance may hold.
+const MAX_TABLE_ELEMENTS: usize = 100_000;
+
+/// Stops an instance that grows its memory past `Limits::memory`.
+struct MemoryLimit(usize);
+
+impl ResourceLimiter for MemoryLimit {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if desired > self.0 {
+            return Err(wasmtime::Error::new(MemoryExceeded(self.0)));
+        }
+        Ok(true)
+    }
+
+    fn table_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        Ok(desired <= MAX_TABLE_ELEMENTS)
+    }
+}
+
+#[derive(Debug)]
+struct MemoryExceeded(usize);
+
+impl std::fmt::Display for MemoryExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the add-on needed more than {} MiB of memory",
+            self.0 >> 20
+        )
+    }
+}
+
+impl std::error::Error for MemoryExceeded {}
+
+/// Describes why a component stopped, without its wasm backtrace.
+fn trapped(error: wasmtime::Error) -> Error {
+    if let Some(exceeded) = error.downcast_ref::<MemoryExceeded>() {
+        return Error::Addon(exceeded.to_string());
+    }
+    let reason = match error.downcast_ref::<wasmtime::Trap>() {
+        Some(wasmtime::Trap::OutOfFuel) => "the add-on used up its computing budget".to_owned(),
+        Some(trap) => format!("the add-on stopped: {trap}"),
+        None => format!("the add-on stopped: {}", error.root_cause()),
+    };
+    Error::Addon(reason)
+}
+
+async fn within<R>(
+    limits: Limits,
+    call: impl Future<Output = wasmtime::Result<R>>,
+) -> Result<R, Error> {
+    tokio::time::timeout(limits.time, call)
+        .await
+        .map_err(|_| {
+            Error::Addon(format!(
+                "the add-on took longer than {} seconds",
+                limits.time.as_secs()
+            ))
+        })?
+        .map_err(trapped)
 }
 
 fn addon(error: impl std::fmt::Display) -> Error {
@@ -42,6 +142,7 @@ fn addon(error: impl std::fmt::Display) -> Error {
 pub(crate) struct Provider<T: Transport> {
     pre: bindings::ProviderPre<HostState<T>>,
     hosts: Vec<String>,
+    limits: Limits,
 }
 
 impl<T: Transport> Provider<T> {
@@ -51,12 +152,16 @@ impl<T: Transport> Provider<T> {
             .get_or_init(|| Component::new(engine(), JMAP_COMPONENT).map_err(|e| e.to_string()))
             .as_ref()
             .map_err(addon)?;
-        Self::load(JMAP_MANIFEST, component)
+        Self::load(JMAP_MANIFEST, component, Limits::PROVIDER)
     }
 
     /// Checks the manifest and links the component against only the host interfaces a
     /// provider gets: `http`, and the WASI basics without files, sockets or environment.
-    pub(crate) fn load(manifest: &str, component: &Component) -> Result<Self, Error> {
+    pub(crate) fn load(
+        manifest: &str,
+        component: &Component,
+        limits: Limits,
+    ) -> Result<Self, Error> {
         let manifest = Manifest::parse(manifest).map_err(addon)?;
         if !manifest.provides.iter().any(|c| c.as_str() == "mail.store") {
             return Err(Error::Addon(format!(
@@ -73,6 +178,7 @@ impl<T: Transport> Provider<T> {
             .map_err(addon)?;
         Ok(Self {
             pre,
+            limits,
             hosts: manifest
                 .network
                 .iter()
@@ -98,20 +204,25 @@ impl<T: Transport> Provider<T> {
             account: account.id.clone(),
             credentials,
             refreshed: false,
+            limits: MemoryLimit(self.limits.memory),
             grant: Grant {
                 origin,
                 hosts: self.hosts.clone(),
             },
         };
         let mut store = Store::new(engine(), state);
-        let bindings = self
-            .pre
-            .instantiate_async(&mut store)
-            .await
+        store.limiter(|state| &mut state.limits);
+        store.set_fuel(self.limits.fuel).map_err(addon)?;
+        // Long computations yield now and then, so they neither block the runtime nor
+        // escape the time limit.
+        store
+            .fuel_async_yield_interval(Some(10_000_000))
             .map_err(addon)?;
+        let bindings = within(self.limits, self.pre.instantiate_async(&mut store)).await?;
         Ok(Instance {
             store,
             bindings,
+            limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
                 server: account.server.clone(),
@@ -144,37 +255,33 @@ pub(crate) struct Instance<T: Transport> {
     store: Store<HostState<T>>,
     bindings: bindings::Provider,
     account: store::Account,
+    limits: Limits,
 }
 
 pub(crate) use store::{Changes, States};
 
 impl<T: Transport> Instance<T> {
     pub(crate) async fn sync(&mut self, states: &States) -> Result<Changes, Error> {
-        self.bindings
-            .stillpost_mail_store()
-            .call_sync(&mut self.store, &self.account, states)
-            .await
-            .map_err(addon)?
-            .map_err(Error::from)
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_sync(&mut self.store, &self.account, states);
+        Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn push_url(&mut self) -> Result<Option<Url>, Error> {
-        let url = self
-            .bindings
-            .stillpost_mail_store()
-            .call_push_url(&mut self.store, &self.account)
-            .await
-            .map_err(addon)??;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_push_url(&mut self.store, &self.account);
+        let url = within(self.limits, call).await??;
         url.map(|url| Url::parse(&url).map_err(|_| Error::InvalidServer(url)))
             .transpose()
     }
 
     pub(crate) async fn is_change(&mut self, event: &str, data: &str) -> Result<bool, Error> {
-        self.bindings
-            .stillpost_mail_store()
-            .call_is_change(&mut self.store, &self.account, event, data)
-            .await
-            .map_err(addon)
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_is_change(&mut self.store, &self.account, event, data);
+        within(self.limits, call).await
     }
 
     /// The `Authorization` header for a request the core makes on the add-on's behalf.
@@ -234,6 +341,7 @@ struct HostState<T> {
     account: AccountId,
     credentials: Credentials,
     refreshed: bool,
+    limits: MemoryLimit,
     grant: Grant,
 }
 
@@ -283,6 +391,12 @@ impl<T: Transport> http::Host for HostState<T> {
                 .await
                 .map_err(|e| http::Error::Failed(e.to_string()))?;
             response = self.forward(&request, &url, &access).await?;
+        }
+        if response.body.len() > MAX_RESPONSE {
+            return Err(http::Error::Failed(format!(
+                "the response from {url} is larger than {} MiB",
+                MAX_RESPONSE >> 20
+            )));
         }
         Ok(http::Response {
             status: response.status,
@@ -398,7 +512,9 @@ mod tests {
         let component = Component::new(engine(), JMAP_COMPONENT).unwrap();
         let manifest = JMAP_MANIFEST.replace(r#"["mail.store"]"#, "[]");
 
-        let error = Provider::<crate::ReqwestTransport>::load(&manifest, &component).err();
+        let error =
+            Provider::<crate::ReqwestTransport>::load(&manifest, &component, Limits::PROVIDER)
+                .err();
 
         assert!(matches!(error, Some(Error::Addon(reason)) if reason.contains("mail.store")));
     }

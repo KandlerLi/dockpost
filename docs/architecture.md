@@ -246,7 +246,11 @@ account's credentials attached by the core, and the hosts in its manifest,
 without them; everything else is refused, and only HTTPS is allowed outside
 loopback. When the server rejects a token, the core renews it and retries
 once. The host checks the manifest before loading: a component must provide
-the contract it is loaded for.
+the contract it is loaded for. Each call into a component is bounded: a
+computing budget (wasmtime fuel, which waiting on the network does not use),
+a memory limit, a wall-clock limit, and a size limit on responses passed to
+it. A component that exceeds one is stopped and the error reported; the
+account's next sync starts a fresh instance.
 
 ### Distribution
 

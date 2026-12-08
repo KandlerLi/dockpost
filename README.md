@@ -31,6 +31,7 @@ The design, add-on model, security model and roadmap are in
 | `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
 | `crates/stillpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
 | `crates/stillpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
+| `crates/stillpost-test-provider` | A deliberately misbehaving provider component for the add-on host's limit tests |
 | `wit/` | The contracts between the core and add-on components, as WIT interfaces (`stillpost:mail`) |
 | `packages/sdk` | `@stillpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
 | `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |

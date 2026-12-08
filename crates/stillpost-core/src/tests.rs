@@ -907,3 +907,91 @@ fn refuses_unknown_core_functions_and_malformed_parameters() {
     assert!(matches!(unknown, Error::UnknownMethod(_)));
     assert!(matches!(malformed, Error::InvalidParams(_)));
 }
+
+const TEST_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_TEST_PROVIDER"));
+
+/// The misbehaving test provider under tight limits, and an account it serves as `remote_id`.
+async fn misbehaving(
+    remote_id: &str,
+) -> (addons::Instance<FakeServer>, addons::Provider<FakeServer>) {
+    mock_keychain();
+    let component = wasmtime::component::Component::new(addons::engine(), TEST_PROVIDER).unwrap();
+    let limits = addons::Limits {
+        fuel: 100_000_000,
+        memory: 16 << 20,
+        time: std::time::Duration::from_secs(10),
+    };
+    let manifest = "id = \"org.example.test\"\nversion = \"0.1.0\"\nprovides = [\"mail.store\"]";
+    let provider = addons::Provider::load(manifest, &component, limits).unwrap();
+    let account = Account {
+        id: AccountId(format!("test:{remote_id}")),
+        provider: stillpost_model::Provider::Jmap,
+        remote_id: remote_id.to_owned(),
+        name: "test".to_owned(),
+        server: "https://limits.example.com/".to_owned(),
+    };
+    let basic = Credentials::Basic {
+        username: "jane".to_owned(),
+        password: Secret::new(PASSWORD),
+    };
+    secrets::store(&account.id, &basic).unwrap();
+    let http = std::sync::Arc::new(FakeServer::default());
+    (provider.start(http, &account).await.unwrap(), provider)
+}
+
+fn no_states() -> addons::States {
+    addons::States {
+        mailboxes: None,
+        emails: None,
+    }
+}
+
+#[tokio::test]
+async fn stops_a_component_that_computes_forever() {
+    let (mut looping, _) = misbehaving("loop").await;
+
+    let error = looping.sync(&no_states()).await.unwrap_err();
+
+    assert!(
+        matches!(&error, Error::Addon(reason) if reason.contains("computing budget")),
+        "{error}"
+    );
+    let (mut next, _) = misbehaving("quiet").await;
+    assert!(next.sync(&no_states()).await.is_ok());
+}
+
+#[tokio::test]
+async fn stops_a_component_that_allocates_without_limit() {
+    let (mut hungry, _) = misbehaving("allocate").await;
+
+    let error = hungry.sync(&no_states()).await.unwrap_err();
+
+    assert!(
+        matches!(&error, Error::Addon(reason) if reason.contains("more than 16 MiB of memory")),
+        "{error}"
+    );
+    let (mut next, _) = misbehaving("quiet").await;
+    assert!(next.sync(&no_states()).await.is_ok());
+}
+
+#[tokio::test]
+async fn hands_no_oversized_response_to_a_provider() {
+    let huge = " ".repeat((64 << 20) + 1);
+    let core = core(server("large.example.com").route(
+        "POST https://large.example.com/jmap/",
+        200,
+        None,
+        &huge,
+    ));
+    let account = core
+        .add_jmap_account("large.example.com", "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+
+    let error = core.sync_account(&account.id).await.unwrap_err();
+
+    assert!(
+        matches!(&error, Error::Provider(reason) if reason.contains("larger than 64 MiB")),
+        "{error}"
+    );
+}
