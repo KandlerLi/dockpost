@@ -152,6 +152,20 @@ the public API, so whatever they can do, a third-party add-on can do too.
   automatically shows data from every provider that offers `tasks`.
 - Until 1.0 all contracts are `0.x` and may change.
 
+### Accounts
+
+An account is a sign-in served by a provider add-on
+([ADR 4](decisions/0004-accounts-are-sign-ins-served-by-provider-add-ons.md)):
+
+- Setup starts from an address or a chosen service; the core asks the
+  installed providers which of them can serve it.
+- The provider declares in its manifest which fields to ask for and which
+  sign-in flow the core runs. Credentials stay in the core.
+- After sign-in the provider reports the contracts the account offers (mail,
+  calendars, contacts, or its own), and the user picks which to use.
+- Add-ons for services other than mail sign in the same way and appear in the
+  same account list.
+
 ### Manifest
 
 Every add-on declares itself in `addon.toml`; `crates/stillpost-addon` parses
