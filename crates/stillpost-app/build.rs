@@ -4,6 +4,7 @@ fn main() {
         "core_info",
         "list_accounts",
         "add_jmap_account",
+        "add_jmap_account_oauth",
         "remove_account",
         "refresh_mailboxes",
     ]);

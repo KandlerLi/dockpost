@@ -3,6 +3,7 @@
     type AccountView,
     type MailboxView,
     addJmapAccount,
+    addJmapAccountOAuth,
     errorMessage,
     hostOf,
     listAccounts,
@@ -15,7 +16,10 @@
   let mailboxes: Record<string, MailboxView[] | string> = $state({});
   let confirming: string | null = $state(null);
 
+  let method: "browser" | "password" = $state("browser");
   let server = $state("");
+  let issuer = $state("");
+  let clientId = $state("");
   let username = $state("");
   let password = $state("");
   let busy = $state(false);
@@ -52,9 +56,12 @@
     busy = true;
     error = null;
     try {
-      const account = await addJmapAccount(server, username, password);
+      const account =
+        method === "browser"
+          ? await addJmapAccountOAuth(server, issuer, clientId)
+          : await addJmapAccount(server, username, password);
       accounts = [...accounts.filter((a) => a.id !== account.id), account];
-      server = username = password = "";
+      server = username = password = issuer = clientId = "";
       void refresh(account.id);
     } catch (e) {
       error = errorMessage(e);
@@ -118,22 +125,50 @@
   {/if}
 
   <form onsubmit={add}>
-    <h3>Add a JMAP account</h3>
+    <h3>Add an account</h3>
     <label>
       Server
       <input bind:value={server} placeholder="mail.example.com" required autocomplete="url" />
     </label>
-    <label>
-      Username
-      <input bind:value={username} placeholder="jane@example.com" required autocomplete="username" />
-    </label>
-    <label>
-      App password
-      <input bind:value={password} type="password" required autocomplete="current-password" />
-    </label>
+    <div class="methods" role="radiogroup" aria-label="Sign-in method">
+      <label class="method"><input type="radio" bind:group={method} value="browser" /> In the browser</label>
+      <label class="method"><input type="radio" bind:group={method} value="password" /> App password</label>
+    </div>
+    {#if method === "browser"}
+      <details>
+        <summary>Identity provider (optional)</summary>
+        <p class="muted small">
+          Only if the server's accounts come from a separate identity provider. Leave empty to sign
+          in with the mail server itself.
+        </p>
+        <label>
+          Issuer URL
+          <input bind:value={issuer} placeholder="https://id.example.com" autocomplete="off" />
+        </label>
+        <label>
+          Client ID
+          <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
+        </label>
+      </details>
+    {:else}
+      <label>
+        Username
+        <input bind:value={username} placeholder="jane@example.com" required autocomplete="username" />
+      </label>
+      <label>
+        App password
+        <input bind:value={password} type="password" required autocomplete="current-password" />
+      </label>
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="primary" disabled={busy}>{busy ? "Signing in…" : "Add account"}</button>
-    <p class="muted small">The password is kept in your system's keychain, never in Stillpost's files.</p>
+    <button class="primary" disabled={busy}>
+      {#if busy}{method === "browser" ? "Waiting for the browser…" : "Signing in…"}{:else}Add account{/if}
+    </button>
+    <p class="muted small">
+      {method === "browser"
+        ? "You sign in on the provider's own page. Stillpost only receives a token, kept in your system's keychain."
+        : "The password is kept in your system's keychain, never in Stillpost's files."}
+    </p>
   </form>
 </dialog>
 
@@ -243,6 +278,32 @@
   .small {
     margin: 0;
     font-size: 12px;
+  }
+  .methods {
+    display: flex;
+    gap: 16px;
+  }
+  .method {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink);
+  }
+  details {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  details[open] {
+    padding-bottom: 4px;
+  }
+  details > label {
+    margin-top: 8px;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 13px;
   }
   @keyframes rise {
     from {

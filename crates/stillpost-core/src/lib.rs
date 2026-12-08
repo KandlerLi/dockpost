@@ -6,6 +6,7 @@
 //! allowed for local development).
 
 mod http;
+mod oauth;
 mod secrets;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,7 +16,7 @@ use stillpost_jmap::{GetResponse, Request, Response, Session};
 use stillpost_model::{Account, AccountId, Mailbox};
 use url::{Host, Url};
 
-pub use http::{HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
+pub use http::{Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
 pub use secrets::{Credentials, Secret};
 
 const MAX_REDIRECTS: usize = 5;
@@ -33,7 +34,7 @@ pub enum Error {
     CrossOriginRedirect(String),
     #[error("the server redirected too many times")]
     TooManyRedirects,
-    #[error("the server rejected the username or password")]
+    #[error("the server rejected the sign-in")]
     Unauthorized,
     #[error("the server answered with HTTP status {0}")]
     HttpStatus(u16),
@@ -43,6 +44,10 @@ pub enum Error {
     UnknownAccount(String),
     #[error("the keychain has no credentials for this account; sign in again")]
     MissingCredentials,
+    #[error("{0} offers no OAuth sign-in; use an app password or name an identity provider")]
+    OAuthUnsupported(String),
+    #[error("OAuth sign-in failed: {0}")]
+    OAuth(String),
     #[error("network error: {0}")]
     Http(#[from] HttpError),
     /// Only the message: some keychain errors carry the stored secret in their fields.
@@ -58,6 +63,16 @@ impl From<keyring_core::Error> for Error {
     fn from(error: keyring_core::Error) -> Self {
         Self::Keychain(error.to_string())
     }
+}
+
+/// Where to sign in with OAuth. By default the mail server's own authorization
+/// server, with a client registered on the fly; an identity provider in front of
+/// the server (such as the one its accounts come from) needs its issuer URL and
+/// a client ID registered there for Stillpost.
+#[derive(Debug, Clone, Default)]
+pub struct OAuthProvider {
+    pub issuer: Option<String>,
+    pub client_id: Option<String>,
 }
 
 pub struct Core<T> {
@@ -85,9 +100,76 @@ impl<T: Transport> Core<T> {
             username: username.trim().to_owned(),
             password,
         };
-        let (url, session) = self
-            .fetch_session(session_url(server)?, &credentials)
-            .await?;
+        self.sign_in(session_url(server)?, credentials).await
+    }
+
+    /// Signs in to a JMAP server with OAuth in the system browser; `open` shows the
+    /// authorization URL there. The browser returns to a loopback address on this device.
+    pub async fn add_jmap_account_with_oauth(
+        &self,
+        server: &str,
+        provider: &OAuthProvider,
+        open: impl FnOnce(&Url) -> Result<(), String>,
+    ) -> Result<Account, Error> {
+        let session = session_url(server)?;
+        let issuer = match provider.issuer.as_deref().map(str::trim) {
+            Some(issuer) if !issuer.is_empty() => {
+                let url =
+                    Url::parse(issuer).map_err(|_| Error::InvalidServer(issuer.to_owned()))?;
+                ensure_secure(&url)?;
+                url
+            }
+            _ => Url::parse(&session.origin().ascii_serialization())
+                .map_err(|_| Error::InvalidServer(server.to_owned()))?,
+        };
+        let metadata = oauth::discover(&self.http, &issuer).await?;
+        let loopback = oauth::Loopback::bind().await?;
+        let client_id = match provider.client_id.as_deref().map(str::trim) {
+            Some(id) if !id.is_empty() => id.to_owned(),
+            _ => match &metadata.registration_endpoint {
+                Some(endpoint) => {
+                    oauth::register(&self.http, endpoint, &loopback.redirect_uri).await?
+                }
+                None => return Err(Error::OAuthUnsupported(issuer.to_string())),
+            },
+        };
+
+        let pkce = oauth::pkce()?;
+        let state = oauth::random_token()?;
+        let authorization = oauth::AuthorizationRequest {
+            metadata: &metadata,
+            client_id: &client_id,
+            redirect_uri: &loopback.redirect_uri,
+            state: &state,
+            challenge: &pkce.challenge,
+        };
+        open(&authorization.url()).map_err(Error::OAuth)?;
+        let redirect_uri = loopback.redirect_uri.clone();
+        let code = loopback.code(&state).await?;
+        let tokens = oauth::exchange_code(
+            &self.http,
+            &metadata.token_endpoint,
+            &client_id,
+            &code,
+            &pkce.verifier,
+            &redirect_uri,
+        )
+        .await?;
+
+        let credentials = Credentials::OAuth {
+            client_id,
+            token_endpoint: metadata.token_endpoint.to_string(),
+            revocation_endpoint: metadata.revocation_endpoint.map(|u| u.to_string()),
+            expires_at: tokens.expires_at(),
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token,
+        };
+        self.sign_in(session, credentials).await
+    }
+
+    /// Fetches the session with fresh credentials and stores the account.
+    async fn sign_in(&self, session_url: Url, credentials: Credentials) -> Result<Account, Error> {
+        let (url, session) = self.fetch_session(session_url, &credentials).await?;
         ensure_secure(&api_url(&session)?)?;
         let remote_id = session.primary_mail_account().ok_or(Error::NoMailAccount)?;
         let id = AccountId(format!(
@@ -110,8 +192,21 @@ impl<T: Transport> Core<T> {
         Ok(self.cache().accounts()?)
     }
 
-    /// Removes the account's credentials from the keychain, then everything cached for it.
-    pub fn remove_account(&self, id: &AccountId) -> Result<(), Error> {
+    /// Revokes OAuth tokens where the server supports it, removes the credentials from
+    /// the keychain, then everything cached for the account.
+    pub async fn remove_account(&self, id: &AccountId) -> Result<(), Error> {
+        if let Ok(Credentials::OAuth {
+            client_id,
+            revocation_endpoint: Some(endpoint),
+            access_token,
+            refresh_token,
+            ..
+        }) = secrets::load(id)
+            && let Ok(endpoint) = Url::parse(&endpoint)
+        {
+            let token = refresh_token.unwrap_or(access_token);
+            oauth::revoke(&self.http, &endpoint, &client_id, &token).await;
+        }
         secrets::delete(id)?;
         self.cache().remove_account(id)?;
         Ok(())
@@ -120,16 +215,31 @@ impl<T: Transport> Core<T> {
     /// Fetches all mailboxes of an account and replaces the cached ones.
     pub async fn refresh_mailboxes(&self, id: &AccountId) -> Result<Vec<Mailbox>, Error> {
         let account = self.account(id)?;
-        let credentials = secrets::load(id)?;
+        let credentials = self.credentials(id, false).await?;
+        match self.fetch_mailboxes(&account, &credentials).await {
+            Err(Error::Unauthorized) if matches!(credentials, Credentials::OAuth { .. }) => {
+                let credentials = self.credentials(id, true).await?;
+                self.fetch_mailboxes(&account, &credentials).await
+            }
+            result => result,
+        }
+    }
+
+    async fn fetch_mailboxes(
+        &self,
+        account: &Account,
+        credentials: &Credentials,
+    ) -> Result<Vec<Mailbox>, Error> {
+        let id = &account.id;
         let url = Url::parse(&account.server)
             .map_err(|_| Error::InvalidServer(account.server.clone()))?;
-        let (_, session) = self.fetch_session(url, &credentials).await?;
+        let (_, session) = self.fetch_session(url, credentials).await?;
         let api = api_url(&session)?;
         ensure_secure(&api)?;
 
         let mut request = Request::new();
         let call = request.mailbox_get(&account.remote_id);
-        let body = self.post(api, &credentials, request.to_json()).await?;
+        let body = self.post(api, credentials, request.to_json()).await?;
         let result: GetResponse<stillpost_jmap::Mailbox> = Response::parse(&body)?.get(&call)?;
         let mailboxes: Vec<Mailbox> = result.list.into_iter().map(|m| m.into_model(id)).collect();
 
@@ -144,6 +254,38 @@ impl<T: Transport> Core<T> {
         cache.upsert_mailboxes(&mailboxes)?;
         cache.set_sync_state(id, "Mailbox", &result.state)?;
         Ok(mailboxes)
+    }
+
+    /// The stored credentials, refreshed first when they are about to expire or `force` is set.
+    async fn credentials(&self, id: &AccountId, force: bool) -> Result<Credentials, Error> {
+        let credentials = secrets::load(id)?;
+        if !(force || credentials.expiring(oauth::now())) {
+            return Ok(credentials);
+        }
+        let Credentials::OAuth {
+            client_id,
+            token_endpoint,
+            revocation_endpoint,
+            refresh_token: Some(refresh_token),
+            ..
+        } = credentials
+        else {
+            return Ok(credentials);
+        };
+        let endpoint = Url::parse(&token_endpoint)
+            .map_err(|_| Error::InvalidServer(token_endpoint.clone()))?;
+        let tokens = oauth::refresh(&self.http, &endpoint, &client_id, &refresh_token).await?;
+        let refreshed = Credentials::OAuth {
+            client_id,
+            token_endpoint,
+            revocation_endpoint,
+            expires_at: tokens.expires_at(),
+            access_token: tokens.access_token,
+            // Servers that rotate refresh tokens send a new one; others keep the old one valid.
+            refresh_token: Some(tokens.refresh_token.unwrap_or(refresh_token)),
+        };
+        secrets::store(id, &refreshed)?;
+        Ok(refreshed)
     }
 
     fn cache(&self) -> MutexGuard<'_, Cache> {
@@ -212,7 +354,7 @@ impl<T: Transport> Core<T> {
                 method: Method::Post,
                 url,
                 authorization: Some(credentials.authorization()),
-                body: Some(body),
+                body: Some(Body::Json(body)),
             })
             .await?;
         match response.status {

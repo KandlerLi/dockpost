@@ -11,12 +11,19 @@ pub enum Method {
     Post,
 }
 
+/// No `Debug`: a form body can carry an authorization code or a refresh token.
+pub enum Body {
+    Json(String),
+    /// `application/x-www-form-urlencoded`, as OAuth token endpoints expect.
+    Form(String),
+}
+
 /// An outgoing request. No `Debug`: the authorization header is a secret.
 pub struct HttpRequest {
     pub method: Method,
     pub url: Url,
     pub authorization: Option<String>,
-    pub body: Option<String>,
+    pub body: Option<Body>,
 }
 
 #[derive(Debug, Clone)]
@@ -63,9 +70,14 @@ impl Transport for ReqwestTransport {
         if let Some(authorization) = request.authorization {
             builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
         }
-        if let Some(body) = request.body {
+        let (content_type, body) = match request.body {
+            Some(Body::Json(body)) => ("application/json", Some(body)),
+            Some(Body::Form(body)) => ("application/x-www-form-urlencoded", Some(body)),
+            None => ("", None),
+        };
+        if let Some(body) = body {
             builder = builder
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::CONTENT_TYPE, content_type)
                 .body(body);
         }
         let response = builder.send().await.map_err(|e| HttpError(e.to_string()))?;

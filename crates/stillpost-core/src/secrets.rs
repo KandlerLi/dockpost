@@ -34,7 +34,20 @@ impl fmt::Debug for Secret {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Credentials {
-    Basic { username: String, password: Secret },
+    Basic {
+        username: String,
+        password: Secret,
+    },
+    #[serde(rename = "oauth")]
+    OAuth {
+        client_id: String,
+        token_endpoint: String,
+        revocation_endpoint: Option<String>,
+        access_token: Secret,
+        refresh_token: Option<Secret>,
+        /// Seconds since the Unix epoch.
+        expires_at: Option<u64>,
+    },
 }
 
 impl Credentials {
@@ -46,7 +59,16 @@ impl Credentials {
                 let encoded = base64::engine::general_purpose::STANDARD.encode(pair);
                 format!("Basic {encoded}")
             }
+            Self::OAuth { access_token, .. } => format!("Bearer {}", access_token.expose()),
         }
+    }
+
+    /// True for OAuth credentials that expire within a minute and can be refreshed.
+    pub(crate) fn expiring(&self, now: u64) -> bool {
+        matches!(
+            self,
+            Self::OAuth { refresh_token: Some(_), expires_at: Some(at), .. } if *at <= now + 60
+        )
     }
 }
 

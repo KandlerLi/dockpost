@@ -18,6 +18,13 @@ export const listAccounts = () => invoke<AccountView[]>("list_accounts");
 export const addJmapAccount = (server: string, username: string, password: string) =>
   invoke<AccountView>("add_jmap_account", { server, username, password });
 
+export const addJmapAccountOAuth = (server: string, issuer: string, clientId: string) =>
+  invoke<AccountView>("add_jmap_account_oauth", {
+    server,
+    issuer: issuer.trim() || null,
+    clientId: clientId.trim() || null,
+  });
+
 export const removeAccount = (id: string) => invoke<void>("remove_account", { id });
 
 export const refreshMailboxes = (id: string) => invoke<MailboxView[]>("refresh_mailboxes", { id });

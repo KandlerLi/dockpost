@@ -4,9 +4,10 @@ use std::error::Error;
 
 use serde::Serialize;
 use stillpost_cache::Cache;
-use stillpost_core::{Core, ReqwestTransport, Secret};
+use stillpost_core::{Core, OAuthProvider, ReqwestTransport, Secret};
 use stillpost_model::{Account, AccountId, Mailbox};
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 type AppCore = Core<ReqwestTransport>;
 
@@ -79,9 +80,31 @@ async fn add_jmap_account(
         .map_err(|e| e.to_string())
 }
 
+/// Opens the sign-in page in the system browser; the web view never sees it.
 #[tauri::command]
-fn remove_account(core: State<'_, AppCore>, id: String) -> Result<(), String> {
+async fn add_jmap_account_oauth(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    server: String,
+    issuer: Option<String>,
+    client_id: Option<String>,
+) -> Result<AccountView, String> {
+    let provider = OAuthProvider { issuer, client_id };
+    let open = |url: &tauri::Url| {
+        app.opener()
+            .open_url(url.as_str(), None::<&str>)
+            .map_err(|e| format!("cannot open the browser: {e}"))
+    };
+    core.add_jmap_account_with_oauth(&server, &provider, open)
+        .await
+        .map(AccountView::from)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remove_account(core: State<'_, AppCore>, id: String) -> Result<(), String> {
     core.remove_account(&AccountId(id))
+        .await
         .map_err(|e| e.to_string())
 }
 
@@ -119,11 +142,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             core_info,
             list_accounts,
             add_jmap_account,
+            add_jmap_account_oauth,
             remove_account,
             refresh_mailboxes
         ])
