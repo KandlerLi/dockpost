@@ -106,11 +106,13 @@ no add-on touches the keychain, the cache file or the network directly.
 - **Shell:** Tauri 2: a native window on all three platforms, about 10 MB per
   binary, signed auto-updates.
 - **Core:** Rust: protocols, sync, storage, add-on host, permission checks.
-- **UI:** TypeScript web front end for the shell; add-on UIs are web bundles
-  in any framework.
-- **Add-on logic:** WebAssembly (component model / WIT interfaces), so
-  providers and background logic run identically on every platform and in a
-  sandbox.
+- **UI:** TypeScript and Svelte for the shell and the default add-ons
+  ([ADR 2](decisions/0002-svelte-for-the-shell-ui.md)); third-party add-on
+  UIs are web bundles in any framework.
+- **Add-on logic:** WebAssembly components in wasmtime, with contracts as WIT
+  interfaces ([ADR 3](decisions/0003-wasmtime-component-model-for-add-on-logic.md)),
+  so providers and background logic run identically on every platform and in
+  a sandbox.
 - **Storage:** SQLite, optionally encrypted with SQLCipher.
 
 **Core services**
@@ -217,8 +219,8 @@ and, if the user chooses, its local data.
 - An update that requests new permissions needs the user's consent again;
   until then the old version keeps running.
 - A "verified" badge for reviewed add-ons; review is not required to publish.
-- Stillpost is licensed under MPL-2.0. Add-ons talk to it only through its
-  contracts, so they may use any licence.
+- Stillpost is licensed under MPL-2.0 ([ADR 1](decisions/0001-licence-mpl-2.0.md)).
+  Add-ons talk to it only through its contracts, so they may use any licence.
 
 ## Providers
 
@@ -383,9 +385,6 @@ real test of the add-on API.
 
 ## Open questions
 
-- UI framework for the shell and the default add-ons: Svelte or React.
-- WASM runtime for add-on logic: wasmtime with the component model, or
-  Extism.
 - Stalwart calendar access: JMAP for Calendars or CalDAV, depending on the
   server version.
 - Whether trusted first-party add-ons may render in the shell's DOM for speed,
