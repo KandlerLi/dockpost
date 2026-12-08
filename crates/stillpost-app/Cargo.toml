@@ -1,0 +1,18 @@
+[package]
+name = "stillpost-app"
+description = "The Stillpost desktop app: the Tauri window around the shell UI and the core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "stillpost"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+tauri = { version = "2.13.0", features = [] }

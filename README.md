@@ -6,7 +6,7 @@ Stillpost is an open-source mail client for Windows, macOS and Linux with a
 deliberately small core. Everything a user sees, including the mail view
 itself, is an add-on that can be disabled, removed or replaced.
 
-> **Status:** early design (phase 0). There is no usable client yet.
+> **Status:** phase 1 in progress. The app starts, but cannot show mail yet.
 
 ## Goals
 
@@ -23,12 +23,14 @@ The design, add-on model, security model and roadmap are in
 
 | Path | What it is |
 | --- | --- |
+| `ui/` | The shell UI (Svelte, TypeScript, Vite): rail, command palette, design tokens |
+| `crates/stillpost-app` | The desktop app (Tauri 2): window, CSP, capabilities, core commands |
 | `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions |
 | `crates/stillpost-model` | The provider-neutral mail model: accounts, mailboxes, threads, emails, attachments |
 | `crates/stillpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
 | `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
 
-The Tauri shell, the core services and the first add-ons follow in phase 1.
+The remaining core services and the first add-ons follow in phase 1.
 
 ## Add-on manifest
 
@@ -51,15 +53,25 @@ hostnames: no scheme, port or wildcard.
 
 ## Development
 
-Requires [rustup](https://rustup.rs); the toolchain version is pinned in
-`rust-toolchain.toml`.
+Requires [rustup](https://rustup.rs) (the toolchain version is pinned in
+`rust-toolchain.toml`), Node.js 22.12 or later, and Tauri's
+[system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh
+npm ci
+npm run tauri dev       # the app with live reload
+```
+
+Checks, as CI runs them:
+
+```sh
+npm run check && npm test && npm run build
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+`npm run build` comes first: the app crate embeds the built UI from `dist/`.
 CI also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
 (`deny.toml`) for advisories, licences and sources, plus Trivy and Gitleaks.
 

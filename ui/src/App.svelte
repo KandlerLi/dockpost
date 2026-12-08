@@ -1,0 +1,84 @@
+<script lang="ts">
+  import CommandPalette from "./lib/CommandPalette.svelte";
+  import { shortcutLabel } from "./lib/commands";
+  import Logo from "./lib/Logo.svelte";
+  import Rail from "./lib/Rail.svelte";
+  import { shell } from "./lib/shell.svelte";
+
+  const shortcut = shortcutLabel(navigator.userAgent);
+
+  function onKeydown(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      shell.paletteOpen = !shell.paletteOpen;
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="shell">
+  <Rail />
+  <main data-dock="main">
+    <div class="empty">
+      <div class="mark"><Logo size={56} /></div>
+      <h1>Nothing here yet</h1>
+      <p>Add-ons fill this space. Press <kbd>{shortcut}</kbd> for commands.</p>
+    </div>
+  </main>
+</div>
+
+<CommandPalette />
+
+{#if shell.notice}
+  <div class="notice" role="status">{shell.notice}</div>
+{/if}
+
+<style>
+  .shell {
+    height: 100%;
+    display: flex;
+  }
+  main {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    place-items: center;
+  }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    animation: settle 400ms var(--ease);
+  }
+  .mark {
+    color: var(--line);
+    display: inline-block;
+  }
+  h1 {
+    margin: 14px 0 6px;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  p {
+    margin: 0;
+  }
+  .notice {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    translate: -50% 0;
+    padding: 10px 16px;
+    border-radius: var(--radius);
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: var(--shadow);
+    animation: settle var(--fast) var(--ease);
+  }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+</style>

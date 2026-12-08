@@ -10,13 +10,43 @@ permissions:
   contents: read
 
 jobs:
-  rust:
-    name: Rust
+  ui:
+    name: UI
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The runner's preinstalled Node; package.json's engines field sets the minimum.
+      - name: Install packages
+        run: node --version && npm ci --engine-strict
+
+      - name: Type-check and lint Svelte
+        run: npm run check
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Tauri's system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
+
+      # The app crate embeds the built UI, so it must exist before cargo compiles it.
+      - name: Build the UI
+        run: npm ci --engine-strict && npm run build
 
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
