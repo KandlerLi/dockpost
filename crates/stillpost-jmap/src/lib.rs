@@ -6,12 +6,13 @@
 //! and read the results with [`Response::get`].
 
 mod mail;
+mod model;
 mod request;
 mod session;
 
 pub use mail::{
-    ChangesResponse, EMAIL_SUMMARY_PROPERTIES, EmailAddress, EmailQuery, EmailSummary, GetResponse,
-    Mailbox, QueryResponse,
+    ChangesResponse, EMAIL_SUMMARY_PROPERTIES, EmailAddress, EmailBodyPart, EmailQuery,
+    EmailSummary, GetResponse, Mailbox, QueryResponse, Thread,
 };
 pub use request::{CallId, Error, Request, Response};
 pub use session::{Account, CORE, MAIL, Session};

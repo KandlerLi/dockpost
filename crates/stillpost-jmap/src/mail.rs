@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -52,16 +53,31 @@ pub struct EmailSummary {
     pub from: Option<Vec<EmailAddress>>,
     pub to: Option<Vec<EmailAddress>>,
     pub subject: Option<String>,
-    pub received_at: String,
+    pub received_at: Timestamp,
     pub preview: String,
     pub size: u64,
     pub has_attachment: bool,
 }
 
-impl EmailSummary {
-    pub fn is_unread(&self) -> bool {
-        !self.keywords.contains_key("$seen")
-    }
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Thread {
+    pub id: String,
+    pub email_ids: Vec<String>,
+}
+
+/// A body part from an email's `attachments` property.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailBodyPart {
+    pub part_id: Option<String>,
+    pub blob_id: Option<String>,
+    pub size: u64,
+    pub name: Option<String>,
+    #[serde(rename = "type")]
+    pub media_type: String,
+    pub disposition: Option<String>,
+    pub cid: Option<String>,
 }
 
 /// The result of a `Foo/get` call.
@@ -167,6 +183,16 @@ impl Request {
             json!({ "accountId": account_id, "sinceState": since_state }),
         )
     }
+
+    /// `Thread/get` for the IDs another call returns in the same request, such as
+    /// `emails.reference("Email/get", "/list/*/threadId")`.
+    pub fn thread_get(&mut self, account_id: &str, ids: Value) -> CallId {
+        self.using(MAIL);
+        self.call(
+            "Thread/get",
+            json!({ "accountId": account_id, "#ids": ids }),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -267,7 +293,8 @@ mod tests {
 
         let emails: GetResponse<EmailSummary> = response.get(&emails).unwrap();
         let email = &emails.list[0];
-        assert!(email.is_unread());
+        assert!(email.keywords.is_empty());
+        assert_eq!(email.received_at.to_string(), "2026-12-08T09:30:00Z");
         assert_eq!(email.from.as_ref().unwrap()[0].email, "joe@example.com");
         assert_eq!(email.to.as_ref().unwrap()[0].name, None);
     }

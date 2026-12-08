@@ -1,0 +1,101 @@
+//! The provider-neutral mail model.
+//!
+//! Every provider (JMAP, Microsoft Graph, …) maps its objects to these types, so
+//! modules such as the mail view never see provider differences. Each object
+//! keeps the provider's own ID as `remote_id`, unique within its account.
+//! Sync state lives per account and collection, not per object, because both
+//! JMAP (`state`) and Graph (delta links) track it that way.
+
+pub use jiff::Timestamp;
+
+/// The core's own ID for an account, stable across sign-ins.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct AccountId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Jmap,
+    Graph,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub id: AccountId,
+    pub provider: Provider,
+    pub remote_id: String,
+    pub name: String,
+}
+
+/// What a mailbox is for, independent of its name or language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Inbox,
+    Archive,
+    Drafts,
+    Sent,
+    Junk,
+    Trash,
+}
+
+/// A folder or a label. An email can be in several mailboxes on providers with labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mailbox {
+    pub account: AccountId,
+    pub remote_id: String,
+    pub name: String,
+    pub parent: Option<String>,
+    pub role: Option<Role>,
+    pub sort_order: u32,
+    pub total: u64,
+    pub unread: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thread {
+    pub account: AccountId,
+    pub remote_id: String,
+    /// Oldest first.
+    pub emails: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub name: Option<String>,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub seen: bool,
+    pub flagged: bool,
+    pub answered: bool,
+    pub draft: bool,
+}
+
+/// An email as message lists show it; bodies and attachments are fetched on demand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Email {
+    pub account: AccountId,
+    pub remote_id: String,
+    pub thread: String,
+    pub mailboxes: Vec<String>,
+    pub flags: Flags,
+    pub from: Vec<Address>,
+    pub to: Vec<Address>,
+    pub subject: String,
+    pub received_at: Timestamp,
+    pub preview: String,
+    pub size: u64,
+    pub has_attachment: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    /// The provider's ID for downloading the content.
+    pub remote_id: String,
+    pub name: Option<String>,
+    pub media_type: String,
+    pub size: u64,
+    /// Referenced from the HTML body (`cid:`) rather than listed as a file.
+    pub inline: bool,
+}
