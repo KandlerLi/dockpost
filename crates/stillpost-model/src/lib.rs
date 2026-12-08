@@ -24,6 +24,8 @@ pub struct Account {
     pub provider: Provider,
     pub remote_id: String,
     pub name: String,
+    /// Where the provider is reached: the JMAP session URL, or the Graph API base.
+    pub server: String,
 }
 
 /// What a mailbox is for, independent of its name or language.

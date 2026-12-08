@@ -1,0 +1,99 @@
+//! Credentials live only in the OS keychain, one entry per account.
+
+use std::fmt;
+
+use keyring_core::Entry;
+use serde::{Deserialize, Serialize};
+use stillpost_model::AccountId;
+
+use crate::Error;
+
+const SERVICE: &str = "Stillpost";
+
+/// A password or token. Its `Debug` output is redacted so it cannot reach a log by accident.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(<redacted>)")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Credentials {
+    Basic { username: String, password: Secret },
+}
+
+impl Credentials {
+    pub(crate) fn authorization(&self) -> String {
+        use base64::Engine as _;
+        match self {
+            Self::Basic { username, password } => {
+                let pair = format!("{username}:{}", password.expose());
+                let encoded = base64::engine::general_purpose::STANDARD.encode(pair);
+                format!("Basic {encoded}")
+            }
+        }
+    }
+}
+
+pub(crate) fn store(account: &AccountId, credentials: &Credentials) -> Result<(), Error> {
+    let json = serde_json::to_string(credentials).expect("credentials always serialize");
+    Entry::new(SERVICE, &account.0)?.set_password(&json)?;
+    Ok(())
+}
+
+pub(crate) fn load(account: &AccountId) -> Result<Credentials, Error> {
+    let json = match Entry::new(SERVICE, &account.0)?.get_password() {
+        Err(keyring_core::Error::NoEntry) => return Err(Error::MissingCredentials),
+        other => other?,
+    };
+    serde_json::from_str(&json).map_err(|_| Error::MissingCredentials)
+}
+
+pub(crate) fn delete(account: &AccountId) -> Result<(), Error> {
+    match Entry::new(SERVICE, &account.0)?.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_secrets_in_debug_output() {
+        let credentials = Credentials::Basic {
+            username: "jane@example.com".to_owned(),
+            password: Secret::new("hunter2"),
+        };
+
+        let debug = format!("{credentials:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        assert!(debug.contains("jane@example.com"));
+    }
+
+    #[test]
+    fn builds_a_basic_authorization_header() {
+        let credentials = Credentials::Basic {
+            username: "jane".to_owned(),
+            password: Secret::new("pw"),
+        };
+
+        assert_eq!(credentials.authorization(), "Basic amFuZTpwdw==");
+    }
+}

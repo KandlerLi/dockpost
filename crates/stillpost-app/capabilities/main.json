@@ -3,5 +3,11 @@
   "identifier": "main",
   "description": "The shell window: only the core commands listed here, no Tauri plugin APIs.",
   "windows": ["main"],
-  "permissions": ["allow-core-info"]
+  "permissions": [
+    "allow-core-info",
+    "allow-list-accounts",
+    "allow-add-jmap-account",
+    "allow-remove-account",
+    "allow-refresh-mailboxes"
+  ]
 }

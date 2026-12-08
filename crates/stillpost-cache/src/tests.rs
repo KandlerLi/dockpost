@@ -12,6 +12,7 @@ fn cache_with_account() -> Cache {
             provider: Provider::Jmap,
             remote_id: "A13824".to_owned(),
             name: "jane@example.com".to_owned(),
+            server: "https://jmap.example.com/jmap/session".to_owned(),
         })
         .unwrap();
     cache
@@ -83,7 +84,9 @@ fn refuses_a_schema_newer_than_this_build() {
 fn round_trips_accounts_and_sync_state() {
     let cache = cache_with_account();
 
-    assert_eq!(cache.accounts().unwrap()[0].remote_id, "A13824");
+    let accounts = cache.accounts().unwrap();
+    assert_eq!(accounts[0].remote_id, "A13824");
+    assert_eq!(accounts[0].server, "https://jmap.example.com/jmap/session");
     assert_eq!(cache.sync_state(&account_id(), "Email").unwrap(), None);
     cache.set_sync_state(&account_id(), "Email", "s1").unwrap();
     cache.set_sync_state(&account_id(), "Email", "s2").unwrap();
@@ -267,4 +270,21 @@ fn removing_an_email_or_account_removes_what_belongs_to_it() {
         )
         .unwrap();
     assert_eq!(leftover, 0);
+}
+
+#[test]
+fn upgrades_a_cache_from_schema_version_1() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(MIGRATIONS[0]).unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    conn.execute(
+        "INSERT INTO account (id, provider, remote_id, name) VALUES ('a', 'jmap', 'r', 'n')",
+        [],
+    )
+    .unwrap();
+
+    let cache = Cache::init(conn).unwrap();
+
+    assert_eq!(cache.schema_version().unwrap(), 2);
+    assert_eq!(cache.accounts().unwrap()[0].server, "");
 }

@@ -11,6 +11,7 @@ export const shell = $state({
   active: null as string | null,
   commands: [] as Command[],
   paletteOpen: false,
+  sheet: null as "accounts" | null,
   notice: null as string | null,
 });
 

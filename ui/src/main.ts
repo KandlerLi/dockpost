@@ -3,7 +3,7 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import "./lib/tokens.css";
-import { notify, registerCommand } from "./lib/shell.svelte";
+import { notify, registerCommand, shell } from "./lib/shell.svelte";
 import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
 
 applyTheme(loadTheme(localStorage));
@@ -18,6 +18,14 @@ for (const theme of ["system", "light", "dark"] as const satisfies readonly Them
     },
   });
 }
+
+registerCommand({
+  id: "accounts",
+  title: "Accounts",
+  run: () => {
+    shell.sheet = "accounts";
+  },
+});
 
 registerCommand({
   id: "about",

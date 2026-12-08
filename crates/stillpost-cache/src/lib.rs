@@ -13,7 +13,10 @@ use stillpost_model::{
 };
 
 /// The schema, one migration per entry; never edit an entry once released.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_mail.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_mail.sql"),
+    include_str!("../migrations/0002_account_server.sql"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -50,14 +53,16 @@ impl Cache {
 
     pub fn upsert_account(&self, account: &Account) -> Result<(), Error> {
         self.conn.execute(
-            "INSERT INTO account (id, provider, remote_id, name) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO account (id, provider, remote_id, name, server) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (id) DO UPDATE SET
-                provider = excluded.provider, remote_id = excluded.remote_id, name = excluded.name",
+                provider = excluded.provider, remote_id = excluded.remote_id,
+                name = excluded.name, server = excluded.server",
             params![
                 account.id.0,
                 provider_name(account.provider),
                 account.remote_id,
-                account.name
+                account.name,
+                account.server
             ],
         )?;
         Ok(())
@@ -66,13 +71,14 @@ impl Cache {
     pub fn accounts(&self) -> Result<Vec<Account>, Error> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, provider, remote_id, name FROM account ORDER BY id")?;
+            .prepare("SELECT id, provider, remote_id, name, server FROM account ORDER BY id")?;
         let rows = stmt.query_map([], |row| {
             Ok(Account {
                 id: AccountId(row.get(0)?),
                 provider: provider(row, 1)?,
                 remote_id: row.get(2)?,
                 name: row.get(3)?,
+                server: row.get(4)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

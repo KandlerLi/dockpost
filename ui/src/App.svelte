@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountsSheet from "./lib/AccountsSheet.svelte";
   import CommandPalette from "./lib/CommandPalette.svelte";
   import { shortcutLabel } from "./lib/commands";
   import Logo from "./lib/Logo.svelte";
@@ -29,6 +30,7 @@
 </div>
 
 <CommandPalette />
+<AccountsSheet />
 
 {#if shell.notice}
   <div class="notice" role="status">{shell.notice}</div>

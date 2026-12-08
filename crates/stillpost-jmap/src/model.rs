@@ -6,7 +6,8 @@ use crate::{EmailAddress, EmailBodyPart, EmailSummary, Mailbox, Session, Thread}
 
 impl Session {
     /// The server's primary mail account, under the core's own ID for it.
-    pub fn mail_account(&self, id: AccountId) -> Option<model::Account> {
+    /// `server` is the URL this session was fetched from.
+    pub fn mail_account(&self, id: AccountId, server: &str) -> Option<model::Account> {
         let remote_id = self.primary_mail_account()?;
         let account = self.accounts.get(remote_id)?;
         Some(model::Account {
@@ -14,6 +15,7 @@ impl Session {
             provider: model::Provider::Jmap,
             remote_id: remote_id.to_owned(),
             name: account.name.clone(),
+            server: server.to_owned(),
         })
     }
 }
@@ -144,10 +146,13 @@ mod tests {
         )
         .unwrap();
 
-        let account = session.mail_account(account()).unwrap();
+        let account = session
+            .mail_account(account(), "https://jmap.example.com/jmap/session")
+            .unwrap();
         assert_eq!(account.provider, model::Provider::Jmap);
         assert_eq!(account.remote_id, "A13824");
         assert_eq!(account.name, "jane@example.com");
+        assert_eq!(account.server, "https://jmap.example.com/jmap/session");
     }
 
     #[test]

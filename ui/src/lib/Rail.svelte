@@ -21,6 +21,11 @@
     {/each}
   </ul>
 
+  <button title="Accounts" aria-label="Accounts" onclick={() => (shell.sheet = "accounts")}>
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  </button>
   <button class="palette" title="Commands" aria-label="Commands" onclick={() => (shell.paletteOpen = true)}>
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M5 7h14M5 12h14M5 17h9" />
