@@ -99,9 +99,9 @@ impl TryFrom<String> for Capability {
     type Error = InvalidValue;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let valid = value.split('.').all(|l| {
-            is_label(l, 63) && l.starts_with(|c: char| c.is_ascii_lowercase())
-        });
+        let valid = value
+            .split('.')
+            .all(|l| is_label(l, 63) && l.starts_with(|c: char| c.is_ascii_lowercase()));
         if valid {
             Ok(Self(value))
         } else {
@@ -235,7 +235,11 @@ settings = "settings.json"
         assert!(!m.requires[0].version.matches(&Version::new(2, 0, 0)));
         assert_eq!(
             m.permissions,
-            [Permission::MailRead, Permission::MailWrite, Permission::Notifications]
+            [
+                Permission::MailRead,
+                Permission::MailWrite,
+                Permission::Notifications
+            ]
         );
         assert!(m.network.is_empty());
         assert_eq!(m.contributes.rail.unwrap().title, "Inbox Zero");
@@ -250,7 +254,10 @@ settings = "settings.json"
 
     fn rejects(field: &str, value: &str) {
         let text = format!("id = \"org.example.a\"\nversion = \"1.0.0\"\n{field} = {value}");
-        assert!(Manifest::parse(&text).is_err(), "{field} = {value} was accepted");
+        assert!(
+            Manifest::parse(&text).is_err(),
+            "{field} = {value} was accepted"
+        );
     }
 
     #[test]
@@ -265,15 +272,25 @@ settings = "settings.json"
 
     #[test]
     fn rejects_hosts_that_are_not_plain_hostnames() {
-        for host in ["*.example.com", "https://example.com", "example.com:443", "localhost", "Example.com"] {
+        for host in [
+            "*.example.com",
+            "https://example.com",
+            "example.com:443",
+            "localhost",
+            "Example.com",
+        ] {
             rejects("network", &format!("[\"{host}\"]"));
         }
     }
 
     #[test]
     fn accepts_plain_hostnames() {
-        let text = "id = \"org.example.a\"\nversion = \"1.0.0\"\nnetwork = [\"graph.microsoft.com\"]";
-        assert_eq!(Manifest::parse(text).unwrap().network[0].as_str(), "graph.microsoft.com");
+        let text =
+            "id = \"org.example.a\"\nversion = \"1.0.0\"\nnetwork = [\"graph.microsoft.com\"]";
+        assert_eq!(
+            Manifest::parse(text).unwrap().network[0].as_str(),
+            "graph.microsoft.com"
+        );
     }
 
     #[test]
