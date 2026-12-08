@@ -1,0 +1,13 @@
+[package]
+name = "stillpost-addon"
+description = "The add-on manifest (addon.toml) every Stillpost add-on declares"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+semver = { version = "1.0.28", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+toml = "1.2.3"

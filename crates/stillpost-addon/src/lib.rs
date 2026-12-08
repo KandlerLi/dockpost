@@ -1,0 +1,293 @@
+//! The add-on manifest (`addon.toml`): what an add-on is, which contracts it
+//! provides and requires, and which permissions it asks for.
+
+use std::fmt;
+
+use semver::{Version, VersionReq};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub id: AddonId,
+    pub version: Version,
+    #[serde(default)]
+    pub provides: Vec<Capability>,
+    #[serde(default)]
+    pub requires: Vec<Requirement>,
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
+    #[serde(default)]
+    pub network: Vec<Host>,
+    #[serde(default)]
+    pub contributes: Contributes,
+}
+
+impl Manifest {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        Ok(toml::from_str(text)?)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Toml(#[from] toml::de::Error),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidValue {
+    kind: &'static str,
+    value: String,
+}
+
+impl fmt::Display for InvalidValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid {}: {:?}", self.kind, self.value)
+    }
+}
+
+impl std::error::Error for InvalidValue {}
+
+fn invalid(kind: &'static str, value: &str) -> InvalidValue {
+    InvalidValue {
+        kind,
+        value: value.to_owned(),
+    }
+}
+
+fn is_label(label: &str, max_len: usize) -> bool {
+    !label.is_empty()
+        && label.len() <= max_len
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Reverse-DNS add-on id, such as `org.example.inbox-zero`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(try_from = "String")]
+pub struct AddonId(String);
+
+impl TryFrom<String> for AddonId {
+    type Error = InvalidValue;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let labels: Vec<&str> = value.split('.').collect();
+        if value.len() <= 128 && labels.len() >= 2 && labels.iter().all(|l| is_label(l, 63)) {
+            Ok(Self(value))
+        } else {
+            Err(invalid("add-on id", &value))
+        }
+    }
+}
+
+impl AddonId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A contract or slot name, such as `mail.store` or `theme`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Capability(String);
+
+impl TryFrom<String> for Capability {
+    type Error = InvalidValue;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let valid = value.split('.').all(|l| {
+            is_label(l, 63) && l.starts_with(|c: char| c.is_ascii_lowercase())
+        });
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(invalid("capability", &value))
+        }
+    }
+}
+
+impl Capability {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A required contract with a semver range, written `mail.store ^1`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Requirement {
+    pub capability: Capability,
+    pub version: VersionReq,
+}
+
+impl TryFrom<String> for Requirement {
+    type Error = InvalidValue;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let (name, range) = value
+            .trim()
+            .split_once(char::is_whitespace)
+            .ok_or_else(|| invalid("requirement", &value))?;
+        Ok(Self {
+            capability: Capability::try_from(name.to_owned())?,
+            version: range
+                .trim()
+                .parse()
+                .map_err(|_| invalid("requirement", &value))?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+pub enum Permission {
+    #[serde(rename = "mail:read")]
+    MailRead,
+    #[serde(rename = "mail:write")]
+    MailWrite,
+    #[serde(rename = "mail:send")]
+    MailSend,
+    #[serde(rename = "calendar:read")]
+    CalendarRead,
+    #[serde(rename = "calendar:write")]
+    CalendarWrite,
+    #[serde(rename = "tasks:read")]
+    TasksRead,
+    #[serde(rename = "tasks:write")]
+    TasksWrite,
+    #[serde(rename = "contacts:read")]
+    ContactsRead,
+    #[serde(rename = "contacts:write")]
+    ContactsWrite,
+    #[serde(rename = "notifications")]
+    Notifications,
+}
+
+/// A host the add-on may reach through the core: a plain hostname, no scheme, port or wildcard.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Host(String);
+
+impl TryFrom<String> for Host {
+    type Error = InvalidValue;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let labels: Vec<&str> = value.split('.').collect();
+        if value.len() <= 253 && labels.len() >= 2 && labels.iter().all(|l| is_label(l, 63)) {
+            Ok(Self(value))
+        } else {
+            Err(invalid("host", &value))
+        }
+    }
+}
+
+impl Host {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contributes {
+    pub rail: Option<RailEntry>,
+    #[serde(default)]
+    pub commands: Vec<String>,
+    pub settings: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailEntry {
+    pub icon: String,
+    pub title: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = r#"
+id          = "org.example.inbox-zero"
+version     = "0.3.0"
+provides    = ["mail.view"]
+requires    = ["mail.store ^1"]
+permissions = ["mail:read", "mail:write", "notifications"]
+network     = []
+
+[contributes]
+rail     = { icon = "inbox.svg", title = "Inbox Zero" }
+commands = ["snooze", "archive-all"]
+settings = "settings.json"
+"#;
+
+    #[test]
+    fn parses_the_documented_example() {
+        let m = Manifest::parse(EXAMPLE).unwrap();
+        assert_eq!(m.id.as_str(), "org.example.inbox-zero");
+        assert_eq!(m.version, Version::new(0, 3, 0));
+        assert_eq!(m.provides[0].as_str(), "mail.view");
+        assert_eq!(m.requires[0].capability.as_str(), "mail.store");
+        assert!(m.requires[0].version.matches(&Version::new(1, 4, 0)));
+        assert!(!m.requires[0].version.matches(&Version::new(2, 0, 0)));
+        assert_eq!(
+            m.permissions,
+            [Permission::MailRead, Permission::MailWrite, Permission::Notifications]
+        );
+        assert!(m.network.is_empty());
+        assert_eq!(m.contributes.rail.unwrap().title, "Inbox Zero");
+    }
+
+    #[test]
+    fn minimal_manifest_defaults_everything_else() {
+        let m = Manifest::parse("id = \"org.example.min\"\nversion = \"1.0.0\"").unwrap();
+        assert!(m.provides.is_empty() && m.permissions.is_empty());
+        assert_eq!(m.contributes, Contributes::default());
+    }
+
+    fn rejects(field: &str, value: &str) {
+        let text = format!("id = \"org.example.a\"\nversion = \"1.0.0\"\n{field} = {value}");
+        assert!(Manifest::parse(&text).is_err(), "{field} = {value} was accepted");
+    }
+
+    #[test]
+    fn rejects_unknown_permissions() {
+        rejects("permissions", r#"["filesystem"]"#);
+    }
+
+    #[test]
+    fn rejects_unknown_fields() {
+        rejects("autostart", "true");
+    }
+
+    #[test]
+    fn rejects_hosts_that_are_not_plain_hostnames() {
+        for host in ["*.example.com", "https://example.com", "example.com:443", "localhost", "Example.com"] {
+            rejects("network", &format!("[\"{host}\"]"));
+        }
+    }
+
+    #[test]
+    fn accepts_plain_hostnames() {
+        let text = "id = \"org.example.a\"\nversion = \"1.0.0\"\nnetwork = [\"graph.microsoft.com\"]";
+        assert_eq!(Manifest::parse(text).unwrap().network[0].as_str(), "graph.microsoft.com");
+    }
+
+    #[test]
+    fn rejects_malformed_requirements() {
+        for req in ["mail.store", "mail.store ^x", "Mail.store ^1", " ^1"] {
+            rejects("requires", &format!("[\"{req}\"]"));
+        }
+    }
+
+    #[test]
+    fn rejects_ids_that_are_not_reverse_dns() {
+        for id in ["inbox", "Org.example.a", "org..a", "org.-a", "org.a_b"] {
+            let text = format!("id = \"{id}\"\nversion = \"1.0.0\"");
+            assert!(Manifest::parse(&text).is_err(), "id {id} was accepted");
+        }
+    }
+}

@@ -1,0 +1,63 @@
+# Stillpost
+
+Calm mail. Nothing more.
+
+Stillpost is an open-source mail client for Windows, macOS and Linux with a
+deliberately small core. Everything a user sees, including the mail view
+itself, is an add-on that can be disabled, removed or replaced.
+
+> **Status:** early design (phase 0). There is no usable client yet.
+
+## Goals
+
+- Native on Windows, macOS and Linux (Tauri shell, Rust core).
+- JMAP servers (first target: Stalwart) and personal Outlook.com accounts.
+- Every feature beyond the core is an add-on: mail view, calendar, tasks,
+  contacts, themes, providers.
+- Secure by default: hostile mail and untrusted add-ons are the expected case.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions |
+
+The Tauri shell, the core services and the first add-ons follow in phase 1.
+
+## Add-on manifest
+
+```toml
+id          = "org.example.inbox-zero"
+version     = "0.3.0"
+provides    = ["mail.view"]
+requires    = ["mail.store ^1"]
+permissions = ["mail:read", "mail:write", "notifications"]
+network     = []            # hosts the add-on may reach through the core
+
+[contributes]
+rail     = { icon = "inbox.svg", title = "Inbox Zero" }
+commands = ["snooze", "archive-all"]
+settings = "settings.json"
+```
+
+Unknown fields and unknown permissions are rejected. Network hosts are plain
+hostnames: no scheme, port or wildcard.
+
+## Development
+
+Requires [rustup](https://rustup.rs); the toolchain version is pinned in
+`rust-toolchain.toml`.
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+CI also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+(`deny.toml`) for advisories, licences and sources, plus Trivy and Gitleaks.
+
+## Licence
+
+[MPL-2.0](LICENSE). Add-ons talk to Stillpost only through its contracts, so
+they may use any licence.
