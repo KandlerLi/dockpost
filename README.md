@@ -16,6 +16,9 @@ itself, is an add-on that can be disabled, removed or replaced.
   contacts, themes, providers.
 - Secure by default: hostile mail and untrusted add-ons are the expected case.
 
+The design, add-on model, security model and roadmap are in
+[docs/architecture.md](docs/architecture.md).
+
 ## Repository layout
 
 | Path | What it is |
