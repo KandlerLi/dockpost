@@ -238,7 +238,10 @@ shell sends the design tokens on connect and on every theme change. Calls
 named `shell.*` stay in the shell. `shell.commands` puts up to 50 plain-text
 entries in the command palette, and running one sends the view a `command`
 event. `shell.palette` opens the palette. The SDK sends it on Ctrl/Cmd K,
-because key presses inside a view's frame never reach the shell.
+because key presses inside a view's frame never reach the shell. A view has
+no `localStorage` of its own (its origin is opaque), so the core keeps its
+settings: `storage.get` and `storage.set` need no permission and see only
+the calling add-on's keys, up to 1000 keys and 1 MiB per add-on.
 
 **How components are isolated.** Contracts are WIT interfaces in `wit/`. A
 provider component is linked against exactly two things: the core's `http`

@@ -1011,6 +1011,56 @@ async fn archiving_moves_the_email_on_the_server_and_in_the_cache() {
     assert!(refusal.to_string().contains("notFound"), "{refusal}");
 }
 
+#[tokio::test]
+async fn add_ons_keep_settings_of_their_own_without_any_permission() {
+    let core = core(FakeServer::default());
+    let mine = addon("[]");
+    let other = stillpost_addon::Manifest::parse(
+        "id = \"org.example.other\"\nversion = \"0.1.0\"\npermissions = []",
+    )
+    .unwrap();
+    let get = serde_json::json!({ "key": "folders" });
+    let order = serde_json::json!({ "order": ["inbox-id", "archive-id"] });
+
+    core.addon_call(
+        &mine,
+        "storage.set",
+        serde_json::json!({ "key": "folders", "value": order }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        core.addon_call(&mine, "storage.get", get.clone())
+            .await
+            .unwrap(),
+        order
+    );
+    assert_eq!(
+        core.addon_call(&other, "storage.get", get.clone())
+            .await
+            .unwrap(),
+        serde_json::Value::Null
+    );
+    let huge = serde_json::json!({ "key": "big", "value": "x".repeat(2 << 20) });
+    let refused = core.addon_call(&mine, "storage.set", huge).await;
+    assert!(
+        matches!(refused, Err(Error::InvalidParams(_))),
+        "{refused:?}"
+    );
+    core.addon_call(
+        &mine,
+        "storage.set",
+        serde_json::json!({ "key": "folders", "value": null }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        core.addon_call(&mine, "storage.get", get).await.unwrap(),
+        serde_json::Value::Null
+    );
+}
+
 const TEST_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_TEST_PROVIDER"));
 
 /// The misbehaving test provider under tight limits, and an account it serves as `remote_id`.

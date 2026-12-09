@@ -17,6 +17,10 @@ use crate::{Core, Error, oauth};
 const MAX_PAGE: u64 = 500;
 /// How many rendered messages stay servable; older URLs stop working.
 const MAX_RENDERED: usize = 32;
+/// What one add-on may keep in its storage.
+const MAX_KEYS: u64 = 1000;
+const MAX_STORED_BYTES: u64 = 1 << 20;
+const MAX_KEY_LENGTH: usize = 200;
 
 impl<T: Transport> Core<T> {
     /// Runs `method` for the add-on `manifest` describes, if its permissions allow it.
@@ -26,9 +30,8 @@ impl<T: Transport> Core<T> {
         method: &str,
         params: Value,
     ) -> Result<Value, Error> {
-        let needed =
-            required_permission(method).ok_or_else(|| Error::UnknownMethod(method.to_owned()))?;
-        if !manifest.permissions.contains(&needed) {
+        let needed = required_permission(method)?;
+        if let Some(needed) = needed.filter(|p| !manifest.permissions.contains(p)) {
             return Err(Error::NotPermitted(format!(
                 "{} needs the {} permission to call {method}",
                 manifest.id.as_str(),
@@ -84,6 +87,20 @@ impl<T: Transport> Core<T> {
                 };
                 self.update_email(&AccountId(params.account), &params.email, update)
                     .await?;
+                Ok(Value::Null)
+            }
+            "storage.get" => {
+                let params: KeyParams = parse(method, params)?;
+                let value = self
+                    .cache()
+                    .addon_value(manifest.id.as_str(), &params.key)?;
+                Ok(value
+                    .map(|v| serde_json::from_str(&v).expect("stored values are JSON"))
+                    .unwrap_or(Value::Null))
+            }
+            "storage.set" => {
+                let params: SetParams = parse(method, params)?;
+                self.store(manifest.id.as_str(), &params.key, &params.value)?;
                 Ok(Value::Null)
             }
             "mail.allowRemoteContent" => {
@@ -154,6 +171,30 @@ impl<T: Transport> Core<T> {
         Ok(())
     }
 
+    /// Keeps `value` under the add-on's `key`; `null` removes it.
+    fn store(&self, addon: &str, key: &str, value: &Value) -> Result<(), Error> {
+        let invalid = |reason: String| Err(Error::InvalidParams(format!("storage.set: {reason}")));
+        if key.is_empty() || key.len() > MAX_KEY_LENGTH {
+            return invalid(format!("a key has 1 to {MAX_KEY_LENGTH} bytes"));
+        }
+        let cache = self.cache();
+        if value.is_null() {
+            return Ok(cache.set_addon_value(addon, key, None)?);
+        }
+        let json = value.to_string();
+        let old = cache.addon_value(addon, key)?;
+        let (keys, bytes) = cache.addon_usage(addon)?;
+        let keys = keys + u64::from(old.is_none());
+        let bytes = bytes - old.map_or(0, |v| v.len() as u64) + json.len() as u64;
+        if keys > MAX_KEYS || bytes > MAX_STORED_BYTES {
+            return invalid(format!(
+                "an add-on stores at most {MAX_KEYS} keys and {} KiB",
+                MAX_STORED_BYTES >> 10
+            ));
+        }
+        Ok(cache.set_addon_value(addon, key, Some(&json))?)
+    }
+
     fn sender(&self, id: &AccountId, email: &str) -> Result<Option<String>, Error> {
         let email = self.cache().email(id, email)?;
         Ok(email
@@ -162,14 +203,16 @@ impl<T: Transport> Core<T> {
     }
 }
 
-fn required_permission(method: &str) -> Option<Permission> {
-    match method {
+/// The permission `method` needs: none for an add-on's own storage.
+fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
+    Ok(match method {
         "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" => {
             Some(Permission::MailRead)
         }
         "mail.update" | "mail.allowRemoteContent" => Some(Permission::MailWrite),
-        _ => None,
-    }
+        "storage.get" | "storage.set" => None,
+        _ => return Err(Error::UnknownMethod(method.to_owned())),
+    })
 }
 
 fn parse<P: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<P, Error> {
@@ -191,6 +234,19 @@ struct AccountParams {
 struct EmailParams {
     account: String,
     email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyParams {
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetParams {
+    key: String,
+    value: Value,
 }
 
 #[derive(Deserialize)]

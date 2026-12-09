@@ -96,6 +96,13 @@ export interface Stillpost {
     /** Moves an email or sets its flags, on the server and in the cache. Needs `mail:write`. */
     update(update: EmailUpdate): Promise<void>;
   };
+  /** Settings of this add-on's own, kept by the core; no other add-on sees them. */
+  storage: {
+    /** The JSON value under `key`, or null. */
+    get<T = unknown>(key: string): Promise<T | null>;
+    /** Keeps `value` under `key`; null removes it. At most 1000 keys and 1 MiB in all. */
+    set(key: string, value: unknown): Promise<void>;
+  };
   shell: {
     /** Replaces this view's entries in the command palette; runs arrive as `command` events. */
     commands(commands: Command[]): Promise<void>;
@@ -174,6 +181,10 @@ export function client(port: MessagePort, root?: HTMLElement): Stillpost {
       message: (ref) => call("mail.message", ref),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),
+    },
+    storage: {
+      get: (key) => call("storage.get", { key }),
+      set: (key, value) => call("storage.set", { key, value: value ?? null }),
     },
     shell: {
       commands: (commands) => call("shell.commands", commands),

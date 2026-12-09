@@ -338,3 +338,30 @@ fn remembers_senders_allowed_remote_content_until_the_account_goes() {
             .unwrap()
     );
 }
+
+#[test]
+fn keeps_each_add_on_s_values_apart() {
+    let cache = Cache::open_in_memory().unwrap();
+
+    cache
+        .set_addon_value("org.example.a", "k", Some("1"))
+        .unwrap();
+    cache
+        .set_addon_value("org.example.a", "k", Some("[2]"))
+        .unwrap();
+    cache
+        .set_addon_value("org.example.b", "k", Some("3"))
+        .unwrap();
+
+    assert_eq!(
+        cache.addon_value("org.example.a", "k").unwrap().as_deref(),
+        Some("[2]")
+    );
+    assert_eq!(cache.addon_usage("org.example.a").unwrap(), (1, 3));
+    cache.set_addon_value("org.example.a", "k", None).unwrap();
+    assert_eq!(cache.addon_value("org.example.a", "k").unwrap(), None);
+    assert_eq!(
+        cache.addon_value("org.example.b", "k").unwrap().as_deref(),
+        Some("3")
+    );
+}

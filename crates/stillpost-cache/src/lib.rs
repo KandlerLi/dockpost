@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_mail.sql"),
     include_str!("../migrations/0002_account_server.sql"),
     include_str!("../migrations/0003_remote_content.sql"),
+    include_str!("../migrations/0004_addon_storage.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -105,6 +106,48 @@ impl Cache {
             "SELECT EXISTS (SELECT 1 FROM remote_content_sender WHERE account = ?1 AND email = ?2)",
             params![account.0, sender],
             |row| row.get(0),
+        )?)
+    }
+
+    pub fn addon_value(&self, addon: &str, key: &str) -> Result<Option<String>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM addon_storage WHERE addon = ?1 AND key = ?2",
+                params![addon, key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Stores `value` under `key`, or removes the key when `value` is `None`.
+    pub fn set_addon_value(
+        &self,
+        addon: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), Error> {
+        match value {
+            Some(value) => self.conn.execute(
+                "INSERT INTO addon_storage (addon, key, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (addon, key) DO UPDATE SET value = excluded.value",
+                params![addon, key, value],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM addon_storage WHERE addon = ?1 AND key = ?2",
+                params![addon, key],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// How many keys an add-on stores, and their values' total length in bytes.
+    pub fn addon_usage(&self, addon: &str) -> Result<(u64, u64), Error> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(value AS BLOB))), 0)
+             FROM addon_storage WHERE addon = ?1",
+            [addon],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?)
     }
 

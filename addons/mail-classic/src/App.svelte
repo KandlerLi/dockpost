@@ -4,6 +4,8 @@
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
 
+  import Folders from "./Folders.svelte";
+
   let { stillpost }: { stillpost: Stillpost } = $props();
 
   let accounts: Account[] = $state([]);
@@ -175,8 +177,6 @@
     };
   });
 
-  const sorted = (list: Mailbox[] = []) =>
-    [...list].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   const sender = (email: Email) => email.from[0]?.name || email.from[0]?.email || "(no sender)";
   const when = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
@@ -185,27 +185,7 @@
 <svelte:window {onkeydown} />
 
 <div class="panes" class:focus>
-  <nav aria-label="Folders">
-    {#if accounts.length === 0 && !error}
-      <p class="muted">No accounts yet.</p>
-    {/if}
-    {#each accounts as account (account.id)}
-      <h2>{account.name}</h2>
-      <ul>
-        {#each sorted(folders[account.id]) as folder (folder.id)}
-          <li>
-            <button
-              class:active={open?.account === account.id && open.mailbox === folder.id}
-              onclick={() => openFolder(account.id, folder.id)}
-            >
-              <span>{folder.name}</span>
-              {#if folder.unread}<span class="count">{folder.unread}</span>{/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/each}
-  </nav>
+  <Folders {stillpost} {accounts} {folders} {open} onopen={openFolder} />
 
   <section class="list" aria-label="Messages">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -269,33 +249,18 @@
     display: flex;
     height: 100vh;
   }
-  nav,
-  .list {
-    box-sizing: border-box;
-    overflow-y: auto;
-    border-right: 1px solid var(--line);
-  }
-  nav {
-    width: 220px;
-    flex: none;
-    padding: 16px 10px;
-    background: var(--surface);
-  }
   .list {
     width: 320px;
     flex: none;
+    box-sizing: border-box;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
   }
   article {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-  }
-  h2 {
-    margin: 0 8px 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
   }
   ul {
     list-style: none;
@@ -308,11 +273,6 @@
     width: 100%;
     display: flex;
     cursor: pointer;
-  }
-  nav li button {
-    justify-content: space-between;
-    padding: 6px 8px;
-    border-radius: var(--radius);
   }
   .list li button {
     flex-direction: column;
@@ -330,10 +290,6 @@
   li button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
-  }
-  .count {
-    color: var(--accent);
-    font-weight: 600;
   }
   .row {
     display: flex;
@@ -369,7 +325,7 @@
     gap: 4px;
     flex: none;
   }
-  .focus nav,
+  .focus :global(nav),
   .focus .list {
     display: none;
   }
