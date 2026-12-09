@@ -47,6 +47,9 @@ docker run --rm --network host -v "$work:/plan:ro" "$CLI" \
 
 # A normal start creates the default listeners, including plain HTTP on 8080.
 docker rm -f "$NAME" >/dev/null
-run_server
+# The JMAP session would otherwise advertise https://<defaultHostname>.
+run_server -e STALWART_PUBLIC_URL=http://localhost:8080
 wait_for_server
-curl -fsS -u "jane@example.com:$USER_PASSWORD" http://127.0.0.1:8080/.well-known/jmap -o /dev/null -w "JMAP session: HTTP %{http_code}\n" -L
+session=$(curl -fsS -L -u "jane@example.com:$USER_PASSWORD" http://127.0.0.1:8080/.well-known/jmap)
+echo "$session" | grep -o '"apiUrl":"[^"]*"'
+echo "$session" | grep -q '"apiUrl":"http://localhost:8080/' || { echo "unexpected apiUrl" >&2; exit 1; }
