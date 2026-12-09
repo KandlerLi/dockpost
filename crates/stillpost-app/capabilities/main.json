@@ -12,6 +12,8 @@
     "allow-list-mailboxes",
     "allow-sync-events",
     "allow-list-addon-views",
-    "allow-addon-call"
+    "allow-addon-call",
+    "allow-link-events",
+    "allow-open-link"
   ]
 }

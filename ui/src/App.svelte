@@ -5,6 +5,7 @@
   import CommandPalette from "./lib/CommandPalette.svelte";
   import { shortcutLabel } from "./lib/commands";
   import { listAddonViews } from "./lib/core";
+  import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
   import Rail from "./lib/Rail.svelte";
   import { shell } from "./lib/shell.svelte";
@@ -43,6 +44,7 @@
 
 <CommandPalette />
 <AccountsSheet />
+<LinkDialog />
 
 {#if shell.notice}
   <div class="notice" role="status">{shell.notice}</div>

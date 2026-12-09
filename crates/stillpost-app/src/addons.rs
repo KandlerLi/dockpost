@@ -98,10 +98,11 @@ pub fn serve(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
 
 fn csp(addon: &str) -> String {
     let own = format!("{ORIGIN}/{addon}/");
+    let messages = stillpost_core::render::message_origin();
     format!(
         "default-src 'none'; script-src {own}; style-src {own}; img-src {own} data:; \
-         font-src {own}; connect-src 'none'; base-uri 'none'; form-action 'none'; \
-         frame-ancestors {SHELL}"
+         font-src {own}; connect-src 'none'; frame-src {messages}; base-uri 'none'; \
+         form-action 'none'; frame-ancestors {SHELL}"
     )
 }
 

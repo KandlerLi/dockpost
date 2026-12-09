@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod addons;
+mod messages;
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -8,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use stillpost_cache::Cache;
-use stillpost_core::{Core, OAuthProvider, ReqwestTransport, Secret};
+use stillpost_core::{Core, OAuthProvider, ReqwestTransport, Secret, render};
 use stillpost_model::{Account, AccountId, Mailbox};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
@@ -199,7 +200,23 @@ async fn addon_call(
         .manifest(&addon)
         .ok_or_else(|| format!("there is no add-on {addon}"))?;
     core.addon_call(manifest, &method, params)
+        .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn link_events(links: State<'_, messages::Links>, channel: Channel<render::Link>) {
+    links.listen(channel);
+}
+
+/// Opens a link from a message, after the user confirmed its target in the shell.
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    let link =
+        render::openable(&url).ok_or_else(|| format!("{url} is not a web or mail address"))?;
+    app.opener()
+        .open_url(link.url, None::<&str>)
+        .map_err(|e| format!("cannot open the link: {e}"))
 }
 
 #[tauri::command]
@@ -230,6 +247,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let accounts = core.accounts()?;
     app.manage(core);
     app.manage(Watchers::default());
+    app.manage(messages::Links::default());
     app.manage(addons::Addons::built_in()?);
     for account in accounts {
         watch(app.handle(), account.id);
@@ -241,6 +259,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol(addons::SCHEME, |_, request| addons::serve(request))
+        .register_uri_scheme_protocol(render::MESSAGE_SCHEME, |ctx, request| {
+            let app = ctx.app_handle();
+            messages::serve(&app.state(), &app.state(), request)
+        })
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             core_info,
@@ -251,7 +273,9 @@ fn main() {
             list_mailboxes,
             sync_events,
             list_addon_views,
-            addon_call
+            addon_call,
+            link_events,
+            open_link
         ])
         .run(tauri::generate_context!())
         .expect("Stillpost failed to start");

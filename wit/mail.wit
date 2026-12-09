@@ -108,6 +108,12 @@ interface store {
         more: bool,
     }
 
+    /// What a message shows: its HTML, its plain text, or both. Not yet sanitized.
+    record message-body {
+        html: option<string>,
+        text: option<string>,
+    }
+
     variant error {
         /// The server rejected the account's credentials.
         unauthorized,
@@ -118,6 +124,9 @@ interface store {
 
     /// One round of changes since `states`.
     sync: func(account: account, states: states) -> result<changes, error>;
+
+    /// The body of one email, or `none` if the server no longer has it.
+    body: func(account: account, email: string) -> result<option<message-body>, error>;
 
     /// A server-sent events URL that announces changes, if the server has one.
     push-url: func(account: account) -> result<option<string>, error>;

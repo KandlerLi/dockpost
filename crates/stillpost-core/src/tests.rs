@@ -858,6 +858,7 @@ async fn add_ons_reach_mail_only_with_the_mail_read_permission() {
     for method in ["mail.accounts", "mail.mailboxes", "mail.emails"] {
         let error = core
             .addon_call(&stranger, method, serde_json::json!({}))
+            .await
             .unwrap_err();
         assert!(
             matches!(&error, Error::NotPermitted(reason) if reason.contains("mail:read")),
@@ -867,6 +868,7 @@ async fn add_ons_reach_mail_only_with_the_mail_read_permission() {
 
     let accounts = core
         .addon_call(&reader, "mail.accounts", serde_json::json!(null))
+        .await
         .unwrap();
     assert_eq!(accounts[0]["id"], id.0.as_str());
     let folders = core
@@ -875,6 +877,7 @@ async fn add_ons_reach_mail_only_with_the_mail_read_permission() {
             "mail.mailboxes",
             serde_json::json!({ "account": id.0 }),
         )
+        .await
         .unwrap();
     assert_eq!(folders[0]["id"], "inbox-id");
     let page = core
@@ -883,18 +886,20 @@ async fn add_ons_reach_mail_only_with_the_mail_read_permission() {
             "mail.emails",
             serde_json::json!({ "account": id.0, "mailbox": "inbox-id", "limit": 10 }),
         )
+        .await
         .unwrap();
     assert_eq!(page[0]["subject"], "Hello");
     assert_eq!(page[0]["receivedAt"], "2026-12-01T09:00:00Z");
 }
 
-#[test]
-fn refuses_unknown_core_functions_and_malformed_parameters() {
+#[tokio::test]
+async fn refuses_unknown_core_functions_and_malformed_parameters() {
     let core = core(FakeServer::default());
     let reader = addon(r#"["mail:read"]"#);
 
     let unknown = core
         .addon_call(&reader, "secrets.read", serde_json::json!({}))
+        .await
         .unwrap_err();
     let malformed = core
         .addon_call(
@@ -902,10 +907,65 @@ fn refuses_unknown_core_functions_and_malformed_parameters() {
             "mail.mailboxes",
             serde_json::json!({ "acount": "x" }),
         )
+        .await
         .unwrap_err();
 
     assert!(matches!(unknown, Error::UnknownMethod(_)));
     assert!(matches!(malformed, Error::InvalidParams(_)));
+}
+
+fn body(id: &str, html: &str) -> serde_json::Value {
+    serde_json::json!(["Email/get", {
+        "accountId": "A13824", "state": "s1", "notFound": [], "list": [{
+            "id": id,
+            "htmlBody": [{ "partId": "1", "size": 64, "type": "text/html" }],
+            "textBody": [],
+            "bodyValues": { "1": { "value": html, "isTruncated": false } }
+        }]
+    }])
+}
+
+#[tokio::test]
+async fn renders_a_message_safely_and_loads_images_once_the_sender_is_trusted() {
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id"]),
+        query(&["e1"]),
+        emails("s1", &[("e1", "Hello")]),
+    ]);
+    let html = "<script>alert(1)</script><p>Hi</p><img src=\"https://t.example/p.gif\">";
+    let message = jmap(&[body("e1", html)]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &message)
+        .route(API, 200, None, &message);
+    let (core, id) = synced_account(server).await;
+    core.sync_account(&id).await.unwrap();
+    let reader = addon(r#"["mail:read", "mail:write"]"#);
+    let params = serde_json::json!({ "account": id.0, "email": "e1" });
+
+    let shown = core
+        .addon_call(&reader, "mail.message", params.clone())
+        .await
+        .unwrap();
+    let url = shown["url"].as_str().unwrap();
+    let token = url
+        .strip_prefix(&format!("{}/", crate::render::message_origin()))
+        .unwrap();
+    let page = core.rendered(token).unwrap();
+    assert_eq!(shown["remoteBlocked"], true);
+    assert!(page.html.contains("<p>Hi</p>"));
+    assert!(!page.html.contains("<script") && !page.html.contains("t.example"));
+    assert!(core.rendered("guessed").is_none());
+
+    core.addon_call(&reader, "mail.allowRemoteContent", params.clone())
+        .await
+        .unwrap();
+    let trusted = core
+        .addon_call(&reader, "mail.message", params)
+        .await
+        .unwrap();
+    assert_eq!(trusted["remoteBlocked"], false);
+    assert_eq!(trusted["remoteAllowed"], true);
 }
 
 const TEST_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_TEST_PROVIDER"));

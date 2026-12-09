@@ -71,3 +71,18 @@ export function hostOf(url: string): string {
     return url;
   }
 }
+
+/** A link clicked in a message, for the user to confirm before it opens. */
+export interface ClickedLink {
+  url: string;
+  warning: string | null;
+}
+
+/** Hands every link clicked in a message to `listener`; the latest listener wins. */
+export function onLinkClicked(listener: (link: ClickedLink) => void): Promise<void> {
+  const channel = new Channel<ClickedLink>();
+  channel.onmessage = listener;
+  return invoke<void>("link_events", { channel });
+}
+
+export const openLink = (url: string) => invoke<void>("open_link", { url });

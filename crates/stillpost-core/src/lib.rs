@@ -9,9 +9,11 @@ mod addons;
 mod api;
 mod http;
 mod oauth;
+pub mod render;
 mod secrets;
 mod sync;
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use stillpost_cache::Cache;
@@ -95,6 +97,8 @@ pub struct Core<T: Transport> {
     cache: Mutex<Cache>,
     http: Arc<T>,
     jmap: addons::Provider<T>,
+    /// Rendered messages by the unguessable token in their URL, newest last.
+    pages: Mutex<VecDeque<(String, render::Rendered)>>,
 }
 
 impl<T: Transport> Core<T> {
@@ -104,6 +108,7 @@ impl<T: Transport> Core<T> {
             cache: Mutex::new(cache),
             http: Arc::new(http),
             jmap: addons::Provider::jmap()?,
+            pages: Mutex::default(),
         })
     }
 

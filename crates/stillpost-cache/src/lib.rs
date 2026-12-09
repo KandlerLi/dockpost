@@ -16,6 +16,7 @@ use stillpost_model::{
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_mail.sql"),
     include_str!("../migrations/0002_account_server.sql"),
+    include_str!("../migrations/0003_remote_content.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -89,6 +90,22 @@ impl Cache {
         self.conn
             .execute("DELETE FROM account WHERE id = ?1", [&account.0])?;
         Ok(())
+    }
+
+    pub fn allow_remote_content(&self, account: &AccountId, sender: &str) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO remote_content_sender (account, email) VALUES (?1, ?2)",
+            params![account.0, sender],
+        )?;
+        Ok(())
+    }
+
+    pub fn remote_content_allowed(&self, account: &AccountId, sender: &str) -> Result<bool, Error> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM remote_content_sender WHERE account = ?1 AND email = ?2)",
+            params![account.0, sender],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn sync_state(

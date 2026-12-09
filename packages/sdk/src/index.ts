@@ -48,6 +48,20 @@ export interface EmailPage {
   limit?: number;
 }
 
+export interface EmailRef {
+  account: string;
+  email: string;
+}
+
+/** A message rendered for display: load `url` into an iframe with `sandbox=""`. */
+export interface RenderedMessage {
+  url: string;
+  /** The message has remote images that were not loaded. */
+  remoteBlocked: boolean;
+  /** The sender is trusted with remote images. */
+  remoteAllowed: boolean;
+}
+
 export interface Events {
   /** An account finished a sync; `error` is null when it succeeded. */
   "mail.synced": { account: string; error: string | null };
@@ -59,6 +73,10 @@ export interface Stillpost {
     mailboxes(account: string): Promise<Mailbox[]>;
     /** One page of a mailbox, newest first. */
     emails(page: EmailPage): Promise<Email[]>;
+    /** The message body, sanitized; null if the server no longer has it. Needs `mail:read`. */
+    message(ref: EmailRef): Promise<RenderedMessage | null>;
+    /** Loads remote images in this sender's messages from now on. Needs `mail:write`. */
+    allowRemoteContent(ref: EmailRef): Promise<void>;
   };
   on<E extends keyof Events>(name: E, listener: (data: Events[E]) => void): () => void;
 }
@@ -123,6 +141,8 @@ export function client(port: MessagePort, root?: HTMLElement): Stillpost {
       accounts: () => call("mail.accounts"),
       mailboxes: (account) => call("mail.mailboxes", { account }),
       emails: (page) => call("mail.emails", page),
+      message: (ref) => call("mail.message", ref),
+      allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
     },
     on(name, listener) {
       const set = listeners.get(name) ?? new Set();

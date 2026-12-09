@@ -11,8 +11,8 @@ mod request;
 mod session;
 
 pub use mail::{
-    ChangesResponse, EMAIL_SUMMARY_PROPERTIES, EmailAddress, EmailBodyPart, EmailQuery,
-    EmailSummary, GetResponse, Mailbox, QueryResponse, Thread,
+    ChangesResponse, EMAIL_SUMMARY_PROPERTIES, EmailAddress, EmailBody, EmailBodyPart,
+    EmailBodyValue, EmailQuery, EmailSummary, GetResponse, Mailbox, QueryResponse, Thread,
 };
 pub use request::{CallId, Error, Request, Response};
 pub use session::{Account, CORE, MAIL, Session};

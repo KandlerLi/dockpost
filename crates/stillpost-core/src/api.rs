@@ -1,20 +1,25 @@
 //! The core functions add-on views may call through the SDK. Every call is
 //! checked against the permissions in the calling add-on's manifest.
 
+use std::sync::PoisonError;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use stillpost_addon::{Manifest, Permission};
 use stillpost_model::{AccountId, Address, Email, Mailbox};
 
 use crate::http::Transport;
-use crate::{Core, Error};
+use crate::render::{self, Rendered};
+use crate::{Core, Error, oauth};
 
 /// The most emails one `mail.emails` call returns.
 const MAX_PAGE: u64 = 500;
+/// How many rendered messages stay servable; older URLs stop working.
+const MAX_RENDERED: usize = 32;
 
 impl<T: Transport> Core<T> {
     /// Runs `method` for the add-on `manifest` describes, if its permissions allow it.
-    pub fn addon_call(
+    pub async fn addon_call(
         &self,
         manifest: &Manifest,
         method: &str,
@@ -56,14 +61,79 @@ impl<T: Transport> Core<T> {
                 )?;
                 to_json(emails.into_iter().map(EmailView::from))
             }
+            "mail.message" => {
+                let params: EmailParams = parse(method, params)?;
+                let message = self
+                    .message(&AccountId(params.account), &params.email)
+                    .await?;
+                Ok(message.map_or(Value::Null, |(token, page)| {
+                    serde_json::json!({
+                        "url": format!("{}/{token}", render::message_origin()),
+                        "remoteBlocked": page.remote_blocked,
+                        "remoteAllowed": page.remote_allowed,
+                    })
+                }))
+            }
+            "mail.allowRemoteContent" => {
+                let params: EmailParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                let sender = self.sender(&id, &params.email)?.ok_or_else(|| {
+                    Error::InvalidParams(format!("{method}: the email has no known sender"))
+                })?;
+                self.cache().allow_remote_content(&id, &sender)?;
+                Ok(Value::Null)
+            }
             _ => Err(Error::UnknownMethod(method.to_owned())),
         }
+    }
+
+    /// The rendered message a `mail.message` URL names, for the app to serve.
+    pub fn rendered(&self, token: &str) -> Option<Rendered> {
+        let pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        pages
+            .iter()
+            .find(|(t, _)| t == token)
+            .map(|(_, page)| page.clone())
+    }
+
+    async fn message(
+        &self,
+        id: &AccountId,
+        email: &str,
+    ) -> Result<Option<(String, Rendered)>, Error> {
+        let account = self.account(id)?;
+        let remote_allowed = match self.sender(id, email)? {
+            Some(sender) => self.cache().remote_content_allowed(id, &sender)?,
+            None => false,
+        };
+        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
+        let Some(body) = provider.body(email).await? else {
+            return Ok(None);
+        };
+        let page = render::message(body.html.as_deref(), body.text.as_deref(), remote_allowed);
+        let token = oauth::random_token()?;
+        let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        if pages.len() == MAX_RENDERED {
+            pages.pop_front();
+        }
+        pages.push_back((token.clone(), page.clone()));
+        Ok(Some((token, page)))
+    }
+
+    fn sender(&self, id: &AccountId, email: &str) -> Result<Option<String>, Error> {
+        let email = self.cache().email(id, email)?;
+        Ok(email
+            .and_then(|e| e.from.into_iter().next())
+            .map(|a| a.email))
     }
 }
 
 fn required_permission(method: &str) -> Option<Permission> {
     match method {
-        "mail.accounts" | "mail.mailboxes" | "mail.emails" => Some(Permission::MailRead),
+        "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" => {
+            Some(Permission::MailRead)
+        }
+        "mail.allowRemoteContent" => Some(Permission::MailWrite),
         _ => None,
     }
 }
@@ -80,6 +150,13 @@ fn to_json<V: Serialize>(views: impl Iterator<Item = V>) -> Result<Value, Error>
 #[serde(deny_unknown_fields)]
 struct AccountParams {
     account: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmailParams {
+    account: String,
+    email: String,
 }
 
 #[derive(Deserialize)]

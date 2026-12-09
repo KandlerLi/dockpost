@@ -16,6 +16,8 @@ fn main() {
         "sync_events",
         "list_addon_views",
         "addon_call",
+        "link_events",
+        "open_link",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

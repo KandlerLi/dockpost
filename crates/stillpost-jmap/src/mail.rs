@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 
 use crate::{CallId, MAIL, Request};
 
+/// The most bytes of each body part the server sends; longer parts arrive truncated.
+const MAX_BODY_VALUE_BYTES: u64 = 4 << 20;
+
 /// The properties [`EmailSummary`] reads, for message lists.
 pub const EMAIL_SUMMARY_PROPERTIES: &[&str] = &[
     "id",
@@ -84,6 +87,49 @@ pub struct EmailBodyPart {
     pub media_type: String,
     pub disposition: Option<String>,
     pub cid: Option<String>,
+}
+
+/// The parts of an email to display, with their decoded text (RFC 8621, section 4.1.4).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailBody {
+    pub id: String,
+    #[serde(default)]
+    pub html_body: Vec<EmailBodyPart>,
+    #[serde(default)]
+    pub text_body: Vec<EmailBodyPart>,
+    #[serde(default)]
+    pub body_values: HashMap<String, EmailBodyValue>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailBodyValue {
+    pub value: String,
+    #[serde(default)]
+    pub is_truncated: bool,
+}
+
+impl EmailBody {
+    /// The HTML to show, if the message has any HTML part.
+    pub fn html(&self) -> Option<String> {
+        self.joined(&self.html_body, "text/html")
+    }
+
+    /// The plain text to show, if the message has any text part.
+    pub fn text(&self) -> Option<String> {
+        self.joined(&self.text_body, "text/plain")
+    }
+
+    fn joined(&self, parts: &[EmailBodyPart], media_type: &str) -> Option<String> {
+        let values: Vec<&str> = parts
+            .iter()
+            .filter(|p| p.media_type.eq_ignore_ascii_case(media_type))
+            .filter_map(|p| self.body_values.get(p.part_id.as_deref()?))
+            .map(|v| v.value.as_str())
+            .collect();
+        (!values.is_empty()).then(|| values.join("\n"))
+    }
 }
 
 /// The result of a `Foo/get` call.
@@ -200,6 +246,22 @@ impl Request {
         )
     }
 
+    /// The displayable body of one email: its HTML and text parts with decoded values.
+    pub fn email_get_body(&mut self, account_id: &str, id: &str) -> CallId {
+        self.using(MAIL);
+        self.call(
+            "Email/get",
+            json!({
+                "accountId": account_id,
+                "ids": [id],
+                "properties": ["id", "htmlBody", "textBody", "bodyValues"],
+                "fetchHTMLBodyValues": true,
+                "fetchTextBodyValues": true,
+                "maxBodyValueBytes": MAX_BODY_VALUE_BYTES,
+            }),
+        )
+    }
+
     /// `Thread/get` for the IDs another call returns in the same request, such as
     /// `emails.reference("Email/get", "/list/*/threadId")`.
     pub fn thread_get(&mut self, account_id: &str, ids: Value) -> CallId {
@@ -245,6 +307,28 @@ mod tests {
             body["methodCalls"][1][1]["properties"],
             json!(EMAIL_SUMMARY_PROPERTIES)
         );
+    }
+
+    #[test]
+    fn joins_the_html_and_text_parts_of_a_body() {
+        let body: EmailBody = serde_json::from_value(json!({
+            "id": "e1",
+            "htmlBody": [
+                { "partId": "1", "size": 10, "type": "text/html" },
+                { "partId": "2", "blobId": "b2", "size": 99, "type": "image/png" },
+                { "partId": "3", "size": 10, "type": "TEXT/HTML" }
+            ],
+            "textBody": [{ "partId": "4", "size": 5, "type": "text/plain" }],
+            "bodyValues": {
+                "1": { "value": "<p>Hi</p>", "isTruncated": false },
+                "3": { "value": "<p>Bye</p>" },
+                "4": { "value": "Hi" }
+            }
+        }))
+        .unwrap();
+
+        assert_eq!(body.html().as_deref(), Some("<p>Hi</p>\n<p>Bye</p>"));
+        assert_eq!(body.text().as_deref(), Some("Hi"));
     }
 
     #[test]

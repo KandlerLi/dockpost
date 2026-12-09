@@ -326,6 +326,22 @@ every privileged action.
   trigger a warning; known tracking parameters are stripped.
 - Read receipts (`Disposition-Notification-To`) are never sent automatically.
 
+**How it works today.** A view asks for a message with `mail.message`. The
+core fetches the body through the provider and sanitizes the HTML with
+ammonia: scripts, event handlers, forms, frames, `<base>`, `<meta>` and
+`<link>` go, and so does every URL attribute except a link's `href` and an
+image's `src`. Each link is rewritten to `stillpost-message://localhost/link?to=…`.
+A click on it reaches the app, which answers 204, so the frame stays put. The
+shell then shows the real target, with a warning for internationalised
+(`xn--`) domains, and opens only `http`, `https` and `mailto` links. Remote
+images are removed unless the sender is trusted, and the view is told so it
+can offer to trust the sender (`mail.allowRemoteContent`, which needs
+`mail:write`). The rendered page is kept under a random token, and the app
+serves it as `stillpost-message://localhost/<token>` with a CSP that allows
+inline styles and `data:` images only, plus HTTPS images for a trusted
+sender. What markup filtering misses, such as `url()` in CSS, the CSP
+refuses. The view loads the page in a nested iframe with `sandbox=""`.
+
 ### Phishing and sender authenticity
 
 - SPF, DKIM and DMARC results from the `Authentication-Results` header are

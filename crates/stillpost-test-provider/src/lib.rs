@@ -32,6 +32,10 @@ impl store::Guest for Test {
         }
     }
 
+    fn body(_: Account, _: String) -> Result<Option<store::MessageBody>, Error> {
+        Ok(None)
+    }
+
     fn push_url(_: Account) -> Result<Option<String>, Error> {
         Ok(None)
     }

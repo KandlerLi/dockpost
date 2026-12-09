@@ -285,7 +285,7 @@ fn upgrades_a_cache_from_schema_version_1() {
 
     let cache = Cache::init(conn).unwrap();
 
-    assert_eq!(cache.schema_version().unwrap(), 2);
+    assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
     assert_eq!(cache.accounts().unwrap()[0].server, "");
 }
 
@@ -303,4 +303,38 @@ fn removes_all_emails_of_an_account_only() {
 
     assert_eq!(cache.email(&account_id(), "e1").unwrap(), None);
     assert_eq!(cache.accounts().unwrap().len(), 1);
+}
+
+#[test]
+fn remembers_senders_allowed_remote_content_until_the_account_goes() {
+    let cache = cache_with_account();
+    assert!(
+        !cache
+            .remote_content_allowed(&account_id(), "joe@example.com")
+            .unwrap()
+    );
+
+    cache
+        .allow_remote_content(&account_id(), "joe@example.com")
+        .unwrap();
+    cache
+        .allow_remote_content(&account_id(), "joe@example.com")
+        .unwrap();
+
+    assert!(
+        cache
+            .remote_content_allowed(&account_id(), "Joe@Example.com")
+            .unwrap()
+    );
+    assert!(
+        !cache
+            .remote_content_allowed(&account_id(), "bob@example.com")
+            .unwrap()
+    );
+    cache.remove_account(&account_id()).unwrap();
+    assert!(
+        !cache
+            .remote_content_allowed(&account_id(), "joe@example.com")
+            .unwrap()
+    );
 }
