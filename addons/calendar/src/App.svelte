@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Toast } from "@stillpost/components";
-  import type { Calendar, CalendarEvent, Command, Stillpost } from "@stillpost/sdk";
+  import { type Calendar, type CalendarEvent, type Command, type EmailData, emailNote, type Stillpost } from "@stillpost/sdk";
   import { onMount } from "svelte";
 
   import EventForm from "./EventForm.svelte";
@@ -126,12 +126,21 @@
     const offLanguage = stillpost.on("language", registerCommands);
     const offSync = stillpost.on("calendar.synced", () => void load());
     const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
+    // Another view's email becomes a new event at the next half hour, saved only once confirmed.
+    const offAction = stillpost.on("action", async ({ id, data }) => {
+      if (id !== "create-event") return;
+      if (!calendars.length) await load();
+      create();
+      const email = data as EmailData;
+      if (editing) editing.draft = { ...editing.draft, title: email.subject, description: emailNote(email) };
+    });
     const clock = setInterval(() => (now = new Date()), 60_000);
     scroller?.scrollTo({ top: 7 * HOUR });
     return () => {
       offLanguage();
       offSync();
       offCommand();
+      offAction();
       clearInterval(clock);
     };
   });

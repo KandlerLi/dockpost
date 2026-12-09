@@ -8,3 +8,9 @@ languages   = ["en", "de"]
 [contributes.rail]
 icon  = "tasks.svg"
 title = "Tasks"
+
+[[contributes.actions]]
+id      = "create-task"
+title   = "Create task"
+titles  = { de = "Aufgabe anlegen" }
+accepts = "email"

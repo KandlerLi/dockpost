@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Toast } from "@stillpost/components";
-  import type { Command, Stillpost, Task, TaskList } from "@stillpost/sdk";
+  import { type EmailData, emailNote, type Command, type Stillpost, type Task, type TaskList } from "@stillpost/sdk";
   import { onMount } from "svelte";
 
   import { errorMessage, lang, t } from "./i18n.svelte";
@@ -13,7 +13,8 @@
   let selection = $state<Selection>({ kind: "today" });
   let withDone = $state(false);
   let current: string | null = $state(null);
-  let editing: { task: Task; title: string; notes: string; due: string; important: boolean } | null = $state(null);
+  /** A null task is a new one, going to `list`. */
+  let editing: { task: Task | null; list?: TaskList; title: string; notes: string; due: string; important: boolean } | null = $state(null);
   let newTitle = $state("");
   let error: string | null = $state(null);
   let toast: string | null = $state(null);
@@ -86,15 +87,37 @@
   async function saveEdit(submit: SubmitEvent) {
     submit.preventDefault();
     if (!editing) return;
-    const { task, title, notes, due, important } = editing;
+    const { task, list, title, notes, due, important } = editing;
     editing = null;
-    await save(task, { title: title.trim(), notes, due: due || null, important });
+    if (task) return save(task, { title: title.trim(), notes, due: due || null, important });
+    if (!list) return;
+    try {
+      await stillpost.tasks.create({
+        account: list.account,
+        task: { list: list.id, title: title.trim(), notes, due: due || null, important, timeZone },
+      });
+    } catch (e) {
+      error = errorMessage(e);
+    }
+    await load();
+  }
+
+  /** Another view's email becomes a new task here, saved only once the user confirms it. */
+  async function fromEmail(email: EmailData) {
+    if (!lists.length) await load();
+    const list = targetList(selection, lists);
+    if (!list) {
+      error = t("noLists");
+      return;
+    }
+    editing = { task: null, list, title: email.subject, notes: emailNote(email), due: "", important: false };
   }
 
   async function remove() {
     if (!editing) return;
     const { task } = editing;
     editing = null;
+    if (!task) return;
     try {
       await stillpost.tasks.remove({ account: task.account, id: task.id });
       notify(t("toast.removed"));
@@ -172,8 +195,12 @@
     const offLanguage = stillpost.on("language", registerCommands);
     const offSync = stillpost.on("tasks.synced", () => void load());
     const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
+    const offAction = stillpost.on("action", ({ id, data }) => {
+      if (id === "create-task") void fromEmail(data as EmailData);
+    });
     const clock = setInterval(() => (today = isoDate(new Date())), 60_000);
     return () => {
+      offAction();
       offLanguage();
       offSync();
       offCommand();
@@ -256,13 +283,13 @@
   </section>
 
   {#if editing}
-    <form class="edit" onsubmit={saveEdit} aria-label={editing.task.title}>
+    <form class="edit" onsubmit={saveEdit} aria-label={editing.task?.title ?? t("form.new")}>
       <input class="big" bind:value={editing.title} aria-label={t("form.title")} placeholder={t("form.title")} />
       <label><span>{t("form.due")}</span><input type="date" bind:value={editing.due} /></label>
       <label class="check"><input type="checkbox" bind:checked={editing.important} /> {t("form.important")}</label>
       <label class="stack"><span>{t("form.notes")}</span><textarea rows="6" bind:value={editing.notes}></textarea></label>
       <footer>
-        <Button type="button" variant="quiet" onclick={remove}>{t("form.remove")}</Button>
+        {#if editing.task}<Button type="button" variant="quiet" onclick={remove}>{t("form.remove")}</Button>{/if}
         <span class="spacer"></span>
         <Button type="button" onclick={() => (editing = null)}>{t("form.cancel")}</Button>
         <Button type="submit" variant="primary">{t("form.save")}</Button>

@@ -36,7 +36,7 @@ The design, add-on model, security model and roadmap are in
 | `packages/sdk` | `@stillpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
 | `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
 | `packages/components` | `@stillpost/components`, Svelte components for add-on views, styled by the design tokens |
-| `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, keyboard shortcuts (J/K, E, Z, U, S, F) |
+| `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, turning an email into an event or task through other views' actions, keyboard shortcuts (J/K, E, Z, U, S, F) |
 | `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
 | `addons/tasks` | The default tasks view, filling the `tasks.view` slot through the SDK only: tasks due today across lists, every list of every account, adding, completing, starring and editing tasks (title, notes, due day), keyboard shortcuts (N, T, J/K, X, E) |
 
@@ -56,6 +56,12 @@ network     = []            # hosts the add-on may reach through the core
 rail     = { icon = "inbox.svg", title = "Inbox Zero" }
 commands = ["snooze", "archive-all"]
 settings = "settings.json"
+
+[[contributes.actions]]     # what other views can hand this one
+id      = "snooze-email"
+title   = "Snooze"
+titles  = { de = "Zurückstellen" }
+accepts = "email"
 ```
 
 Unknown fields and unknown permissions are rejected. Network hosts are plain

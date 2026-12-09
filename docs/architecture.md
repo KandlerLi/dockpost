@@ -304,6 +304,18 @@ no `localStorage` of its own (its origin is opaque), so the core keeps its
 settings: `storage.get` and `storage.set` need no permission and see only
 the calling add-on's keys, up to 1000 keys and 1 MiB per add-on.
 
+**How views work together.** A view never imports another add-on. Its
+manifest declares what it does with data from others, as
+`[[contributes.actions]]` entries with an `id`, a `title`, `titles` by
+language and the kind it `accepts` (today only `email`). `actions.list`
+returns the other views' actions for a kind, titled in the user's language;
+`actions.invoke` checks the target, the kind's shape and a 64 KB limit, shows
+the target view and hands it an `action` event, held until its frame
+connects. Neither needs a permission: the caller sends only what it already
+holds, and the target saves nothing until the user confirms its form. Mail
+Classic offers the calendar's "Create event" and the tasks view's "Create
+task" this way.
+
 **How components are isolated.** Contracts are WIT interfaces in `wit/`. A
 provider component is linked against exactly three things: the core's `http`
 and `database` interfaces and the WASI basics Rust's standard library needs

@@ -2,6 +2,7 @@
   import { Button, Toast } from "@stillpost/components";
   import type {
     Account,
+    Action,
     Command,
     Draft,
     Email,
@@ -32,6 +33,7 @@
   let focus = $state(false);
   let drafts: Draft[] = $state([]);
   let outbox: QueuedMessage[] = $state([]);
+  let offered: Action[] = $state([]);
   let composing: { account: string; draft?: string; message: OutgoingMessage } | null = $state(null);
   let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -226,9 +228,25 @@
     void actions[id]?.run();
   }
 
+  /** Hands the email being read to another view, which shows it and saves only what the user confirms. */
+  function handOver(action: Action) {
+    const ref = reading && refOf(reading);
+    if (!reading || !ref) return;
+    const { subject, from, receivedAt, preview } = reading;
+    stillpost.actions
+      .invoke(action, { account: ref.account, email: ref.email, subject, from: $state.snapshot(from), receivedAt, preview })
+      .catch((e) => (error = errorMessage(e)));
+  }
+
   onMount(() => {
     void load();
+    const listActions = () =>
+      stillpost.actions
+        .list("email")
+        .then((actions) => (offered = actions))
+        .catch(() => {});
     const registerCommands = () => {
+      void listActions();
       const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
       stillpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
     };
@@ -323,6 +341,9 @@
         <div class="tools">
           <Button variant="quiet" onclick={reply} title="{t('message.reply')} (R)">{t("message.reply")}</Button>
           <Button variant="quiet" onclick={archive} title="{t('message.archive')} (E)">{t("message.archive")}</Button>
+          {#each offered as action (action.addon + "/" + action.id)}
+            <Button variant="quiet" onclick={() => handOver(action)}>{action.title}</Button>
+          {/each}
           <Button variant="quiet" onclick={() => (focus = !focus)} title="{t('message.focus')} (F)">
             {t(focus ? "message.exitFocus" : "message.focus")}
           </Button>

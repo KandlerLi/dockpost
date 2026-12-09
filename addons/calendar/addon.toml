@@ -8,3 +8,9 @@ languages   = ["en", "de"]
 [contributes.rail]
 icon  = "calendar.svg"
 title = "Calendar"
+
+[[contributes.actions]]
+id      = "create-event"
+title   = "Create event"
+titles  = { de = "Termin anlegen" }
+accepts = "email"

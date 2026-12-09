@@ -9,6 +9,64 @@ export interface AddonView {
   permissions: string[];
   /** The languages its strings come in; always includes English. */
   languages: string[];
+  /** What it does for other add-ons when they hand it data. */
+  actions: ActionEntry[];
+}
+
+/** An action from a view's manifest. */
+export interface ActionEntry {
+  id: string;
+  title: string;
+  /** `title` in other languages, by language tag. */
+  titles: Record<string, string>;
+  accepts: "email";
+}
+
+/** An action as the calling view sees it. */
+export interface OfferedAction {
+  addon: string;
+  id: string;
+  title: string;
+}
+
+/** The actions other views offer for `kind`, titled in `language`. */
+export function offeredActions(views: AddonView[], kind: unknown, language: string, caller: string): OfferedAction[] {
+  const primary = language.split("-")[0] ?? language;
+  return views
+    .filter((view) => view.id !== caller)
+    .flatMap((view) =>
+      view.actions
+        .filter((action) => action.accepts === kind)
+        .map((action) => ({
+          addon: view.id,
+          id: action.id,
+          title: action.titles[language] ?? action.titles[primary] ?? action.title,
+        })),
+    );
+}
+
+/** The most data one invocation carries, as JSON. */
+const MAX_ACTION_DATA = 64 * 1024;
+
+const isString = (value: unknown) => typeof value === "string";
+
+/** What each kind of data must hold; more is passed on as it is. */
+const SHAPES: Record<ActionEntry["accepts"], (data: Record<string, unknown>) => boolean> = {
+  email: (data) =>
+    ["account", "email", "subject", "receivedAt", "preview"].every((key) => isString(data[key])) &&
+    Array.isArray(data.from),
+};
+
+/** Checks an `actions.invoke` call against the views: the target, its kind and the data. */
+export function checkedInvocation(views: AddonView[], params: unknown): { addon: string; id: string; data: unknown } {
+  const { addon, id, data } = (params ?? {}) as Record<string, unknown>;
+  const action = views.find((view) => view.id === addon)?.actions.find((a) => a.id === id);
+  if (!action || !isString(addon) || !isString(id)) throw `no add-on offers the action ${String(addon)}/${String(id)}`;
+  if (typeof data !== "object" || data === null || JSON.stringify(data).length > MAX_ACTION_DATA) {
+    throw `an action takes an object of at most ${MAX_ACTION_DATA} bytes`;
+  }
+  if (!SHAPES[action.accepts](data as Record<string, unknown>)) throw `${id} takes ${action.accepts} data`;
+  return { addon, id, data };
 }
 
 /** Calls a core function on an add-on's behalf; the core checks its permissions. */

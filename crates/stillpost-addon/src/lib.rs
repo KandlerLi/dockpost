@@ -1,6 +1,7 @@
 //! The add-on manifest (`addon.toml`): what an add-on is, which contracts it
 //! provides and requires, and which permissions it asks for.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use semver::{Version, VersionReq};
@@ -47,6 +48,14 @@ impl Manifest {
                 return Err(Error::IncompleteDomains);
             }
         }
+        let actions = &manifest.contributes.actions;
+        let twice = actions
+            .iter()
+            .enumerate()
+            .find(|(i, a)| actions[..*i].iter().any(|b| b.id == a.id));
+        if let Some((_, action)) = twice {
+            return Err(Error::DuplicateAction(action.id.clone()));
+        }
         Ok(manifest)
     }
 
@@ -66,6 +75,8 @@ pub enum Error {
     NoSignIn,
     #[error("discovery by domains needs `domains` and the `server` that serves them")]
     IncompleteDomains,
+    #[error("two actions share the ID {0}")]
+    DuplicateAction(String),
 }
 
 /// A language tag such as `en`, `de` or `pt-BR` (BCP 47, as `Intl` reads it).
@@ -280,6 +291,30 @@ pub struct Contributes {
     #[serde(default)]
     pub commands: Vec<String>,
     pub settings: Option<String>,
+    /// What the add-on does for others when they hand it data.
+    #[serde(default)]
+    pub actions: Vec<ActionEntry>,
+}
+
+/// An action another add-on can invoke with data; the shell then shows this add-on to
+/// finish it, so nothing is saved unseen.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionEntry {
+    pub id: String,
+    pub title: String,
+    /// `title` in other languages, such as `de`.
+    #[serde(default)]
+    pub titles: BTreeMap<String, String>,
+    pub accepts: DataKind,
+}
+
+/// The kinds of data actions take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataKind {
+    /// An email the caller can read: its account, ID, subject, senders, date and preview.
+    Email,
 }
 
 /// Where the core looks for a provider's server behind an address, and the sign-in flows
@@ -373,6 +408,25 @@ settings = "settings.json"
         );
         assert!(m.network.is_empty());
         assert_eq!(m.contributes.rail.unwrap().title, "Inbox Zero");
+    }
+
+    #[test]
+    fn a_view_offers_actions_with_translated_titles_and_unique_ids() {
+        let view = "id = \"org.example.t\"\nversion = \"1.0.0\"\nprovides = [\"tasks.view\"]\n\
+                    languages = [\"en\", \"de\"]\n\
+                    [[contributes.actions]]\nid = \"create-task\"\ntitle = \"Create task\"\n\
+                    titles = { de = \"Aufgabe anlegen\" }\naccepts = \"email\"\n";
+
+        let m = Manifest::parse(view).unwrap();
+        let twice = format!(
+            "{view}[[contributes.actions]]\nid = \"create-task\"\ntitle = \"Again\"\naccepts = \"email\"\n"
+        );
+
+        assert_eq!(m.contributes.actions[0].accepts, DataKind::Email);
+        assert_eq!(m.contributes.actions[0].titles["de"], "Aufgabe anlegen");
+        assert!(
+            matches!(Manifest::parse(&twice), Err(Error::DuplicateAction(id)) if id == "create-task")
+        );
     }
 
     #[test]

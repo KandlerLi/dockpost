@@ -18,6 +18,7 @@
   listAddonViews()
     .then((all) => {
       views = all.filter((v) => v.slot?.endsWith(".view"));
+      shell.views = views;
       shell.rail = views.map(({ id, title }) => ({ id, title }));
       shell.active = (views.find((v) => v.slot === "mail.view") ?? views[0])?.id ?? null;
       for (const view of views) {

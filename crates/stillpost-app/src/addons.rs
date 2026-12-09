@@ -31,6 +31,7 @@ pub struct AddonView {
     url: String,
     permissions: Vec<&'static str>,
     languages: Vec<String>,
+    actions: Vec<stillpost_addon::ActionEntry>,
 }
 
 pub struct Addons {
@@ -69,6 +70,7 @@ impl Addons {
                 url: format!("{ORIGIN}/{}/index.html", m.id.as_str()),
                 permissions: m.permissions.iter().map(|p| p.as_str()).collect(),
                 languages: m.languages.iter().map(|l| l.as_str().to_owned()).collect(),
+                actions: m.contributes.actions.clone(),
             })
             .collect()
     }

@@ -19,6 +19,7 @@
   "form.important": "Important",
   "form.save": "Save",
   "form.cancel": "Cancel",
+  "form.new": "New task",
   "form.remove": "Delete",
   "form.noDue": "No due day",
   "toast.removed": "Task deleted",

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { PROTOCOL, type ConnectMessage, isReady } from "@stillpost/sdk/protocol";
 
-  import { type AddonView, type CoreCall, serve, tokens, viewCommands } from "./addons";
+  import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
   import { addonCall, onSyncEvents } from "./core";
-  import { t, viewLanguage } from "./i18n.svelte";
-  import { registerCommand, shell, unregisterCommands } from "./shell.svelte";
+  import { t, viewLanguage, wanted } from "./i18n.svelte";
+  import { connected, deliver, registerCommand, shell, unregisterCommands } from "./shell.svelte";
 
   let { view }: { view: AddonView } = $props();
 
@@ -53,9 +53,20 @@
         }
         return null;
       }
+      if (method === "actions.list") {
+        return offeredActions(shell.views, (params as { kind?: unknown } | null)?.kind, wanted(), view.id);
+      }
+      // The target is shown with the data, and saves only what the user confirms there.
+      if (method === "actions.invoke") {
+        const { addon: target, id, data } = checkedInvocation(shell.views, params);
+        shell.active = target;
+        deliver(target, { kind: "event", name: "action", data: { id, data } });
+        return null;
+      }
       return addonCall(addon, method, params);
     };
     const send = serve(port1, view.id, call);
+    const offDelivery = connected(view.id, send);
     sendLanguage = (language) => {
       sentLanguage = language;
       send({ kind: "event", name: "language", data: { language } });
@@ -79,6 +90,7 @@
       scheme.removeEventListener("change", sendTokens);
       unsubscribe();
       unregisterCommands(prefix);
+      offDelivery();
       sendLanguage = undefined;
       port1.close();
     };

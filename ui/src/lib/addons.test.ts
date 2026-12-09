@@ -1,7 +1,7 @@
 import { client } from "@stillpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { type CoreCall, serve, tokens, viewCommands } from "./addons";
+import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
 
 /** A core that grants mail.accounts to org.example.reader only. */
 const core: CoreCall = async (addon, method) => {
@@ -71,5 +71,38 @@ describe("view commands", () => {
     expect(() => viewCommands([{ id: 1, title: "x" }])).toThrow();
     expect(() => viewCommands("archive")).toThrow();
     expect(() => viewCommands(Array.from({ length: 51 }, (_, i) => ({ id: `${i}`, title: "x" })))).toThrow();
+  });
+});
+
+describe("actions between views", () => {
+  const view = (id: string, actions: AddonView["actions"]): AddonView => ({
+    id,
+    title: id,
+    slot: "tasks.view",
+    url: "",
+    permissions: [],
+    languages: ["en", "de"],
+    actions,
+  });
+  const views = [
+    view("stillpost.tasks", [{ id: "create-task", title: "Create task", titles: { de: "Aufgabe anlegen" }, accepts: "email" }]),
+    view("stillpost.mail-classic", []),
+  ];
+  const email = { account: "a1", email: "m1", subject: "Lunch?", receivedAt: "2026-12-14T09:00:00Z", preview: "", from: [] };
+
+  it("are offered to other views, titled in the user's language", () => {
+    expect(offeredActions(views, "email", "de-AT", "stillpost.mail-classic")).toEqual([
+      { addon: "stillpost.tasks", id: "create-task", title: "Aufgabe anlegen" },
+    ]);
+    expect(offeredActions(views, "email", "fr", "stillpost.tasks")).toEqual([]);
+  });
+
+  it("take only the data their kind describes", () => {
+    expect(checkedInvocation(views, { addon: "stillpost.tasks", id: "create-task", data: email }).addon).toBe("stillpost.tasks");
+    expect(() => checkedInvocation(views, { addon: "stillpost.tasks", id: "create-task", data: { subject: 1 } })).toThrow("takes email");
+    expect(() => checkedInvocation(views, { addon: "stillpost.tasks", id: "delete-all", data: email })).toThrow("no add-on");
+    expect(() =>
+      checkedInvocation(views, { addon: "stillpost.tasks", id: "create-task", data: { ...email, preview: "x".repeat(70_000) } }),
+    ).toThrow("at most");
   });
 });

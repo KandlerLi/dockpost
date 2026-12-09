@@ -19,6 +19,7 @@
   "form.important": "Wichtig",
   "form.save": "Speichern",
   "form.cancel": "Abbrechen",
+  "form.new": "Neue Aufgabe",
   "form.remove": "Löschen",
   "form.noDue": "Kein Fälligkeitstag",
   "toast.removed": "Aufgabe gelöscht",

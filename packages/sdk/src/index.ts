@@ -220,6 +220,35 @@ export interface Command {
   shortcut?: string;
 }
 
+/** An email handed to another add-on's action. */
+export interface EmailData {
+  account: string;
+  email: string;
+  subject: string;
+  from: Address[];
+  /** RFC 3339. */
+  receivedAt: string;
+  preview: string;
+}
+
+/** What each kind of action takes. */
+export interface ActionData {
+  email: EmailData;
+}
+
+/** An action another view offers, titled in the user's language. */
+export interface Action {
+  addon: string;
+  id: string;
+  title: string;
+}
+
+/** The sender and preview of an email, as a note for what an action makes from it. */
+export function emailNote(email: EmailData): string {
+  const from = email.from.map((a) => (a.name ? `${a.name} <${a.email}>` : a.email)).join(", ");
+  return `${from}\n\n${email.preview}`.trim();
+}
+
 export interface Events {
   /** An account finished a sync; `error` is null when it succeeded. */
   "mail.synced": { account: string; error: ErrorInfo | null };
@@ -231,6 +260,8 @@ export interface Events {
   command: { id: string };
   /** The user chose another language; already resolved against the add-on's languages. */
   language: { language: string };
+  /** Another view invoked one of this view's manifest actions; the view is shown already. */
+  action: { id: string; data: unknown };
 }
 
 export interface Stillpost {
@@ -295,6 +326,13 @@ export interface Stillpost {
   shell: {
     /** Replaces this view's entries in the command palette; runs arrive as `command` events. */
     commands(commands: Command[]): Promise<void>;
+  };
+  /** What other views offer to do with data; nothing here imports another add-on. */
+  actions: {
+    /** Actions of other views that take `kind`. */
+    list(kind: keyof ActionData): Promise<Action[]>;
+    /** Shows the target view and hands it the data, as an `action` event. */
+    invoke<K extends keyof ActionData>(action: Pick<Action, "addon" | "id">, data: ActionData[K]): Promise<void>;
   };
   on<E extends keyof Events>(name: E, listener: (data: Events[E]) => void): () => void;
 }
@@ -406,6 +444,10 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
     },
     shell: {
       commands: (commands) => call("shell.commands", commands),
+    },
+    actions: {
+      list: (kind) => call("actions.list", { kind }),
+      invoke: (action, data) => call("actions.invoke", { addon: action.addon, id: action.id, data }),
     },
     on(name, listener) {
       const set = listeners.get(name) ?? new Set();
