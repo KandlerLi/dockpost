@@ -3,9 +3,23 @@
  * against the permissions in the add-on's manifest; refused calls reject.
  */
 
-import { PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol";
+import { type ErrorInfo, PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol";
 
-export { type Catalogs, resolveLanguage, translate } from "./i18n";
+export { type Catalogs, errorText, resolveLanguage, translate } from "./i18n";
+export type { ErrorInfo } from "./protocol";
+
+/** How a core call rejects; `code` is stable, see ErrorInfo. */
+export class StillpostError extends Error implements ErrorInfo {
+  readonly code: string;
+  readonly values: Record<string, string>;
+
+  constructor(info: ErrorInfo) {
+    super(info.message);
+    this.name = "StillpostError";
+    this.code = info.code;
+    this.values = info.values ?? {};
+  }
+}
 
 export interface Account {
   id: string;
@@ -102,7 +116,7 @@ export interface QueuedMessage {
   subject: string;
   to: Recipient[];
   attempts: number;
-  error: string | null;
+  error: ErrorInfo | null;
   failed: boolean;
 }
 
@@ -115,7 +129,7 @@ export interface Command {
 
 export interface Events {
   /** An account finished a sync; `error` is null when it succeeded. */
-  "mail.synced": { account: string; error: string | null };
+  "mail.synced": { account: string; error: ErrorInfo | null };
   /** The user ran one of this view's commands from the palette. */
   command: { id: string };
   /** The user chose another language; already resolved against the add-on's languages. */
@@ -205,7 +219,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
         pending.delete(message.id);
         break;
       case "error":
-        pending.get(message.id)?.reject(new Error(message.error));
+        pending.get(message.id)?.reject(new StillpostError(message.error));
         pending.delete(message.id);
         break;
       case "event":

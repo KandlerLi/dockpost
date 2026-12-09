@@ -77,5 +77,14 @@
   "compose.discard": "Verwerfen",
   "compose.saved": "Entwurf gespeichert",
   "compose.invalid": "Keine E-Mail-Adresse: {addresses}",
-  "compose.noRecipient": "Füge mindestens einen Empfänger hinzu."
+  "compose.noRecipient": "Füge mindestens einen Empfänger hinzu.",
+  "error.provider": "Der Server hat abgelehnt ({detail})",
+  "error.not-permitted": "Nicht erlaubt ({detail})",
+  "error.unreachable": "Der Server ist nicht erreichbar ({detail})",
+  "error.unauthorized": "Der Server hat die Anmeldung abgelehnt",
+  "error.missing-credentials": "Im Schlüsselbund fehlen die Zugangsdaten für dieses Konto; melde dich neu an",
+  "error.network": "Netzwerkfehler ({detail})",
+  "error.unexpected-response": "Der Server hat unerwartet geantwortet ({detail})",
+  "error.unknown-account": "Dieses Konto gibt es nicht mehr",
+  "error.cache": "Der lokale Mail-Zwischenspeicher hat einen Fehler gemeldet ({detail})"
 }

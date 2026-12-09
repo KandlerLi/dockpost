@@ -17,7 +17,7 @@
 
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
-  import { lang, t } from "./i18n.svelte";
+  import { errorMessage, lang, t } from "./i18n.svelte";
 
   let { stillpost }: { stillpost: Stillpost } = $props();
 
@@ -36,7 +36,6 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   async function load() {
     try {
@@ -51,7 +50,7 @@
       }
       error = null;
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 
@@ -71,13 +70,13 @@
     if (!email || !ref) return;
     document.getElementById(`m-${email.id}`)?.scrollIntoView({ block: "nearest" });
     try {
-      if (!email.flags.seen) setFlags(email, { seen: true }).catch((e) => (error = describe(e)));
+      if (!email.flags.seen) setFlags(email, { seen: true }).catch((e) => (error = errorMessage(e)));
       const rendered = await stillpost.mail.message(ref);
       if (reading?.id !== email.id) return;
       message = rendered;
       if (!rendered) error = t("message.gone");
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 
@@ -88,7 +87,7 @@
       await stillpost.mail.allowRemoteContent(ref);
       await read(reading);
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 
@@ -112,7 +111,7 @@
     try {
       await setFlags(reading, { [flag]: !reading.flags[flag] });
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 
@@ -145,7 +144,7 @@
         await read(emails.find((e) => e.id === email.id) ?? null);
       });
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
       await load();
     }
   }
@@ -157,7 +156,7 @@
     try {
       await action();
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 
@@ -188,7 +187,7 @@
       if (edit) await stillpost.mail.editSend({ account: open.account, id: entry.id });
       else await stillpost.mail.retrySend({ account: open.account, id: entry.id });
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
     await load();
   }
@@ -223,7 +222,7 @@
     void load();
     const registerCommands = () => {
       const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
-      stillpost.shell.commands(commands).catch((e) => (error = describe(e)));
+      stillpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
     };
     registerCommands();
     const offLanguage = stillpost.on("language", registerCommands);
@@ -251,7 +250,7 @@
     {#each outbox as entry (entry.id)}
       <div class="outbox" class:failed={entry.failed} role="status">
         {#if entry.failed}
-          <span><strong>{t("outbox.failed")}</strong> {entry.subject || t("noSubject")} · {entry.error}</span>
+          <span><strong>{t("outbox.failed")}</strong> {entry.subject || t("noSubject")} · {entry.error ? errorMessage(entry.error) : ""}</span>
           <span class="actions">
             <Button onclick={() => resolve(entry, false)}>{t("outbox.retry")}</Button>
             <Button onclick={() => resolve(entry, true)}>{t("outbox.edit")}</Button>

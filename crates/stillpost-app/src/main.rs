@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use stillpost_cache::Cache;
-use stillpost_core::{Core, OAuthProvider, ReqwestTransport, Secret, render};
+use stillpost_core::{Core, ErrorInfo, OAuthProvider, ReqwestTransport, Secret, render};
 use stillpost_model::{Account, AccountId, Mailbox};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
@@ -48,7 +48,7 @@ impl Watchers {
 #[derive(Clone, Serialize)]
 struct SyncEvent {
     account: String,
-    error: Option<String>,
+    error: Option<ErrorInfo>,
 }
 
 fn watch(app: &AppHandle, id: AccountId) {
@@ -59,7 +59,7 @@ fn watch(app: &AppHandle, id: AccountId) {
         let mut notify = |result: Result<_, &stillpost_core::Error>| {
             watchers.notify(SyncEvent {
                 account: account.0.clone(),
-                error: result.err().map(|e| e.to_string()),
+                error: result.err().map(ErrorInfo::from),
             });
         };
         handle.state::<AppCore>().watch(&account, &mut notify).await;
@@ -120,8 +120,8 @@ fn core_info() -> CoreInfo {
 }
 
 #[tauri::command]
-fn list_accounts(core: State<'_, AppCore>) -> Result<Vec<AccountView>, String> {
-    let accounts = core.accounts().map_err(|e| e.to_string())?;
+fn list_accounts(core: State<'_, AppCore>) -> Result<Vec<AccountView>, ErrorInfo> {
+    let accounts = core.accounts()?;
     Ok(accounts.into_iter().map(AccountView::from).collect())
 }
 
@@ -132,11 +132,10 @@ async fn add_jmap_account(
     server: String,
     username: String,
     password: String,
-) -> Result<AccountView, String> {
+) -> Result<AccountView, ErrorInfo> {
     let account = core
         .add_jmap_account(&server, &username, Secret::new(password))
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
     watch(&app, account.id.clone());
     Ok(account.into())
 }
@@ -149,7 +148,7 @@ async fn add_jmap_account_oauth(
     server: String,
     issuer: Option<String>,
     client_id: Option<String>,
-) -> Result<AccountView, String> {
+) -> Result<AccountView, ErrorInfo> {
     let provider = OAuthProvider { issuer, client_id };
     let open = |url: &tauri::Url| {
         app.opener()
@@ -158,8 +157,7 @@ async fn add_jmap_account_oauth(
     };
     let account = core
         .add_jmap_account_with_oauth(&server, &provider, open)
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
     watch(&app, account.id.clone());
     Ok(account.into())
 }
@@ -169,16 +167,16 @@ async fn remove_account(
     core: State<'_, AppCore>,
     watchers: State<'_, Watchers>,
     id: String,
-) -> Result<(), String> {
+) -> Result<(), ErrorInfo> {
     let id = AccountId(id);
     watchers.stop(&id);
-    core.remove_account(&id).await.map_err(|e| e.to_string())
+    Ok(core.remove_account(&id).await?)
 }
 
 /// The cached mailboxes; the account's watcher keeps them current.
 #[tauri::command]
-fn list_mailboxes(core: State<'_, AppCore>, id: String) -> Result<Vec<MailboxView>, String> {
-    let mailboxes = core.mailboxes(&AccountId(id)).map_err(|e| e.to_string())?;
+fn list_mailboxes(core: State<'_, AppCore>, id: String) -> Result<Vec<MailboxView>, ErrorInfo> {
+    let mailboxes = core.mailboxes(&AccountId(id))?;
     Ok(mailboxes.into_iter().map(MailboxView::from).collect())
 }
 
@@ -195,13 +193,15 @@ async fn addon_call(
     addon: String,
     method: String,
     params: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let manifest = addons
-        .manifest(&addon)
-        .ok_or_else(|| format!("there is no add-on {addon}"))?;
-    core.addon_call(manifest, &method, params)
-        .await
-        .map_err(|e| e.to_string())
+) -> Result<serde_json::Value, ErrorInfo> {
+    let manifest = addons.manifest(&addon).ok_or_else(|| {
+        ErrorInfo::new(
+            "unknown-addon",
+            format!("there is no add-on {addon}"),
+            &[("addon", &addon)],
+        )
+    })?;
+    Ok(core.addon_call(manifest, &method, params).await?)
 }
 
 #[tauri::command]
@@ -211,12 +211,22 @@ fn link_events(links: State<'_, messages::Links>, channel: Channel<render::Link>
 
 /// Opens a link from a message, after the user confirmed its target in the shell.
 #[tauri::command]
-fn open_link(app: AppHandle, url: String) -> Result<(), String> {
-    let link =
-        render::openable(&url).ok_or_else(|| format!("{url} is not a web or mail address"))?;
-    app.opener()
-        .open_url(link.url, None::<&str>)
-        .map_err(|e| format!("cannot open the link: {e}"))
+fn open_link(app: AppHandle, url: String) -> Result<(), ErrorInfo> {
+    let link = render::openable(&url).ok_or_else(|| {
+        ErrorInfo::new(
+            "not-openable",
+            format!("{url} is not a web or mail address"),
+            &[("url", &url)],
+        )
+    })?;
+    app.opener().open_url(link.url, None::<&str>).map_err(|e| {
+        let detail = e.to_string();
+        ErrorInfo::new(
+            "open-failed",
+            format!("cannot open the link: {detail}"),
+            &[("detail", &detail)],
+        )
+    })
 }
 
 #[tauri::command]

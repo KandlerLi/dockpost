@@ -3,7 +3,7 @@
   import type { Account, Mailbox, Stillpost } from "@stillpost/sdk";
 
   import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey } from "./folders";
-  import { t } from "./i18n.svelte";
+  import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { ICON_NAMES, type IconName } from "./icons";
 
@@ -34,7 +34,7 @@
       stillpost.storage
         .get<FolderSettings>(settingsKey(id))
         .then((stored) => stored && (settings[id] = { ...NO_SETTINGS, ...stored }))
-        .catch((e) => (error = String(e)));
+        .catch((e) => (error = errorMessage(e)));
     }
   });
 
@@ -44,7 +44,7 @@
   function save(account: string, change: Partial<FolderSettings>) {
     const next = { ...$state.snapshot(mine(account)), ...change };
     settings[account] = next;
-    stillpost.storage.set(settingsKey(account), next).catch((e) => (error = String(e)));
+    stillpost.storage.set(settingsKey(account), next).catch((e) => (error = errorMessage(e)));
   }
 
   function moveTo(account: string, id: string, before: string | null) {

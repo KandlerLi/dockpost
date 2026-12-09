@@ -31,7 +31,7 @@
 
   $effect(() =>
     onSyncEvents((event) => {
-      if (event.error) mailboxes[event.account] = `Sync failed: ${event.error}`;
+      if (event.error) mailboxes[event.account] = t("accounts.syncFailed", { error: errorMessage(event.error) });
       else void showMailboxes(event.account);
     }),
   );

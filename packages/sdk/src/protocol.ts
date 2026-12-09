@@ -27,9 +27,19 @@ export interface Request {
   params: unknown;
 }
 
+/**
+ * A failed call: `code` is stable and meant for translations, `values` are what `message`
+ * names, and `message` is the English text for codes a translation does not know.
+ */
+export interface ErrorInfo {
+  code: string;
+  message: string;
+  values: Record<string, string>;
+}
+
 export type ShellMessage =
   | { kind: "result"; id: number; result: unknown }
-  | { kind: "error"; id: number; error: string }
+  | { kind: "error"; id: number; error: ErrorInfo }
   | { kind: "event"; name: string; data: unknown }
   | { kind: "tokens"; tokens: Record<string, string>; scheme: "light" | "dark" };
 

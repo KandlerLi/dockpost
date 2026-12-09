@@ -7,6 +7,7 @@
 
 mod addons;
 mod api;
+mod error_info;
 mod http;
 mod oauth;
 mod outbox;
@@ -22,6 +23,7 @@ use stillpost_jmap::Session;
 use stillpost_model::{Account, AccountId, Mailbox};
 use url::{Host, Url};
 
+pub use error_info::ErrorInfo;
 pub use http::{Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
 pub use secrets::{Credentials, Secret};
 pub use sync::SyncReport;

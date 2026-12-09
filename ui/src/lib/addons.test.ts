@@ -5,8 +5,13 @@ import { type CoreCall, serve, tokens, viewCommands } from "./addons";
 
 /** A core that grants mail.accounts to org.example.reader only. */
 const core: CoreCall = async (addon, method) => {
-  if (method !== "mail.accounts") throw `there is no core function ${method}`;
-  if (addon !== "org.example.reader") throw `${addon} needs the mail:read permission to call ${method}`;
+  if (method !== "mail.accounts") {
+    throw { code: "unknown-method", message: `there is no core function ${method}`, values: { method } };
+  }
+  if (addon !== "org.example.reader") {
+    const message = `${addon} needs the mail:read permission to call ${method}`;
+    throw { code: "not-permitted", message, values: { detail: message } };
+  }
   return [{ id: "a1", name: "jane@example.com", server: "https://mail.example.com" }];
 };
 
@@ -31,6 +36,7 @@ describe("add-on views", () => {
 
     await expect(sdk.mail.accounts()).rejects.toThrow("needs the mail:read permission");
     await expect(sdk.mail.mailboxes("a1")).rejects.toThrow("no core function mail.mailboxes");
+    await expect(sdk.mail.accounts()).rejects.toMatchObject({ name: "StillpostError", code: "not-permitted" });
     close();
   });
 

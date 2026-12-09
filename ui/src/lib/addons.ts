@@ -1,4 +1,4 @@
-import type { Request, ShellMessage } from "@stillpost/sdk/protocol";
+import type { ErrorInfo, Request, ShellMessage } from "@stillpost/sdk/protocol";
 
 /** An add-on view the core offers: where to load it and what it may do. */
 export interface AddonView {
@@ -62,10 +62,20 @@ export function serve(port: MessagePort, addon: string, call: CoreCall) {
     try {
       send({ kind: "result", id, result: await call(addon, method, params) });
     } catch (error) {
-      send({ kind: "error", id, error: typeof error === "string" ? error : String(error) });
+      send({ kind: "error", id, error: errorInfo(error) });
     }
   };
   return send;
+}
+
+export function isErrorInfo(error: unknown): error is ErrorInfo {
+  return typeof error === "object" && error !== null && "code" in error && "message" in error;
+}
+
+/** The core rejects with an ErrorInfo; the shell's own checks throw strings. */
+function errorInfo(error: unknown): ErrorInfo {
+  if (isErrorInfo(error)) return error;
+  return { code: "shell", message: typeof error === "string" ? error : String(error), values: {} };
 }
 
 export function tokens(style: CSSStyleDeclaration): ShellMessage {

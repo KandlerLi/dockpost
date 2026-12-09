@@ -29,3 +29,17 @@ export function translate(catalogs: Catalogs, language: string) {
     return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole));
   };
 }
+
+/**
+ * What to show for a failed call: the catalog's `error.<code>` with the error's values, else
+ * the English message the error carries.
+ */
+export function errorText(t: (key: string, params?: Record<string, string>) => string, error: unknown): string {
+  if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
+    const { code, message, values } = error as { code: string; message: string; values?: Record<string, string> };
+    const key = `error.${code}`;
+    const text = t(key, values ?? {});
+    return text === key ? message : text;
+  }
+  return error instanceof Error ? error.message : String(error);
+}

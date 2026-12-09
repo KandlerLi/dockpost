@@ -1,3 +1,4 @@
+import { StillpostError, errorText, translate } from "@stillpost/sdk";
 import { describe, expect, it } from "vitest";
 
 import de from "../locales/de.json";
@@ -11,5 +12,16 @@ describe("Mail Classic strings", () => {
 
   it("come in every language the manifest lists", () => {
     expect(/^languages\s*=\s*\[(.*)\]/m.exec(manifest)?.[1]).toBe('"en", "de"');
+  });
+
+  it("show a refused send in German", () => {
+    const t = translate({ en, de }, "de");
+    const refused = new StillpostError({
+      code: "provider",
+      message: "forbiddenToSend: quota",
+      values: { detail: "forbiddenToSend: quota" },
+    });
+
+    expect(errorText(t, refused)).toBe("Der Server hat abgelehnt (forbiddenToSend: quota)");
   });
 });

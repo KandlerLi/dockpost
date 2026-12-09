@@ -3,7 +3,7 @@
   import type { OutgoingMessage, Stillpost } from "@stillpost/sdk";
 
   import { formatRecipients, parseRecipients } from "./addresses";
-  import { t } from "./i18n.svelte";
+  import { errorMessage, t } from "./i18n.svelte";
 
   let {
     stillpost,
@@ -34,7 +34,6 @@
   let busy = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   function current(): { message: OutgoingMessage; invalid: string[] } {
     const toList = parseRecipients(to);
@@ -61,7 +60,7 @@
   function changed() {
     status = "";
     clearTimeout(timer);
-    timer = setTimeout(() => save().catch((e) => (error = describe(e))), 1500);
+    timer = setTimeout(() => save().catch((e) => (error = errorMessage(e))), 1500);
   }
 
   async function send() {
@@ -80,7 +79,7 @@
       const { queued } = await stillpost.mail.send({ account, draft: draft! });
       onclose({ sent: true, queued });
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     } finally {
       busy = false;
     }
@@ -91,7 +90,7 @@
       await save();
       onclose({});
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 
@@ -101,7 +100,7 @@
       if (draft) await stillpost.mail.discardDraft({ account, draft });
       onclose({ discarded: true });
     } catch (e) {
-      error = describe(e);
+      error = errorMessage(e);
     }
   }
 

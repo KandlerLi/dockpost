@@ -77,5 +77,14 @@
   "compose.discard": "Discard",
   "compose.saved": "Draft saved",
   "compose.invalid": "Not an email address: {addresses}",
-  "compose.noRecipient": "Add at least one recipient."
+  "compose.noRecipient": "Add at least one recipient.",
+  "error.provider": "The server refused ({detail})",
+  "error.not-permitted": "Not allowed ({detail})",
+  "error.unreachable": "The server is unreachable ({detail})",
+  "error.unauthorized": "The server rejected the sign-in",
+  "error.missing-credentials": "The keychain has no credentials for this account; sign in again",
+  "error.network": "Network error ({detail})",
+  "error.unexpected-response": "The server sent an unexpected response ({detail})",
+  "error.unknown-account": "This account no longer exists",
+  "error.cache": "The local mail cache failed ({detail})"
 }

@@ -197,7 +197,12 @@ changes, as it does the design tokens, and views format dates and numbers
 with it. The shell keeps the choice in its own storage. Views get it in the
 `connect` message and in `language` events, and the SDK's `translate()`
 looks strings up with English as the fallback, including plural forms.
-Errors from the core are still English text until they carry codes (#20).
+Every error the core sends carries a stable `code` (such as `unreachable` or
+`not-permitted`), the `values` its message names, and the English `message`.
+The SDK rejects with a `StillpostError` holding all three, and `errorText()`
+shows the catalog's `error.<code>` string, or the English message for a code
+the add-on does not translate. A `detail` value comes from a lower layer, such
+as the server's own reason, and stays as the server wrote it.
 
 ### Docking points
 

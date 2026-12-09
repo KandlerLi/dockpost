@@ -1,6 +1,8 @@
+import { errorText } from "@stillpost/sdk/i18n";
+import type { ErrorInfo } from "@stillpost/sdk/protocol";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-import type { AddonView, CoreCall } from "./addons";
+import { type AddonView, type CoreCall, isErrorInfo } from "./addons";
 import { t } from "./i18n.svelte";
 
 export interface AccountView {
@@ -36,7 +38,7 @@ export const listMailboxes = (id: string) => invoke<MailboxView[]>("list_mailbox
 /** A background sync of one account finished: `error` is null when it succeeded. */
 export interface SyncEvent {
   account: string;
-  error: string | null;
+  error: ErrorInfo | null;
 }
 
 const syncListeners = new Set<(event: SyncEvent) => void>();
@@ -60,9 +62,10 @@ export const listAddonViews = () => invoke<AddonView[]>("list_addon_views");
 export const addonCall: CoreCall = (addon, method, params) =>
   invoke("addon_call", { addon, method, params: params ?? null });
 
-/** The message of a rejected core call: the core sends plain strings. */
+/** What to show for a rejected core call, in the user's language where the shell knows the code. */
 export function errorMessage(error: unknown): string {
-  return typeof error === "string" ? error : t("core.unreachable");
+  if (typeof error === "string" || isErrorInfo(error)) return errorText(t, error);
+  return t("core.unreachable");
 }
 
 export function hostOf(url: string): string {

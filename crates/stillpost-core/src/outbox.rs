@@ -9,7 +9,7 @@ use stillpost_model::AccountId;
 
 use crate::addons::{EmailUpdate, Outgoing, store};
 use crate::http::Transport;
-use crate::{Core, Error, oauth};
+use crate::{Core, Error, ErrorInfo, oauth};
 
 const UPDATE: &str = "update";
 const SEND: &str = "send";
@@ -75,7 +75,7 @@ pub struct QueuedMessage {
     pub subject: String,
     pub to: Vec<Recipient>,
     pub attempts: u32,
-    pub error: Option<String>,
+    pub error: Option<ErrorInfo>,
     pub failed: bool,
 }
 
@@ -229,7 +229,10 @@ impl<T: Transport> Core<T> {
                     subject: sending.message.subject,
                     to: sending.message.to,
                     attempts: q.attempts,
-                    error: q.error,
+                    // Entries from before error codes hold only the message.
+                    error: q.error.map(|e| {
+                        serde_json::from_str(&e).unwrap_or(ErrorInfo::new("unknown", e, &[]))
+                    }),
                     failed: q.failed,
                 }
             })
@@ -354,14 +357,20 @@ impl<T: Transport> Core<T> {
             match result {
                 Ok(()) => self.cache().dequeue(entry.id)?,
                 Err(error) if error.is_temporary() => {
-                    self.cache()
-                        .attempt_failed(entry.id, &error.to_string(), false)?;
+                    self.cache().attempt_failed(
+                        entry.id,
+                        &to_json(&ErrorInfo::from(&error)),
+                        false,
+                    )?;
                     return Err(error);
                 }
                 Err(error) if entry.kind == SEND => {
                     // Never dropped: it waits for the user to retry or edit it.
-                    self.cache()
-                        .attempt_failed(entry.id, &error.to_string(), true)?;
+                    self.cache().attempt_failed(
+                        entry.id,
+                        &to_json(&ErrorInfo::from(&error)),
+                        true,
+                    )?;
                     refusals.push(error);
                 }
                 Err(error) => {

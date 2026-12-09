@@ -215,6 +215,7 @@ async fn treats_an_anonymous_session_as_a_rejected_sign_in() {
         .unwrap_err();
 
     assert!(matches!(error, Error::Unauthorized));
+    assert_eq!(ErrorInfo::from(&error).code, "unauthorized");
     assert!(core.accounts().unwrap().is_empty());
 }
 
@@ -228,6 +229,10 @@ async fn refuses_plain_http_except_on_loopback() {
         .unwrap_err();
 
     assert!(matches!(error, Error::InsecureServer(_)));
+    let info = ErrorInfo::from(&error);
+    assert_eq!(info.code, "insecure-server");
+    assert_eq!(info.message, error.to_string());
+    assert!(info.values["server"].starts_with("http://"));
     assert!(core.http.requests().is_empty());
     assert!(session_url("http://localhost:8080").is_ok());
     assert!(session_url("http://127.0.0.1").is_ok());
@@ -1253,6 +1258,13 @@ async fn a_refused_message_waits_in_the_outbox_until_the_user_edits_it() {
 
     assert!(error.to_string().contains("forbiddenToSend"), "{error}");
     assert_eq!(outbox[0]["failed"], true);
+    assert_eq!(outbox[0]["error"]["code"], error.code());
+    assert!(
+        outbox[0]["error"]["values"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("forbiddenToSend")
+    );
     assert_eq!(outbox[0]["subject"], "Hi");
     assert!(core.outbox(&id).unwrap().is_empty());
     let drafts = core.cache().drafts(&id).unwrap();
