@@ -164,6 +164,7 @@ impl<T: Transport> Core<T> {
             calendar if calendar.starts_with("calendar.") => {
                 self.calendar_call(method, params).await
             }
+            tasks if tasks.starts_with("tasks.") => self.tasks_call(method, params).await,
             _ => Err(Error::UnknownMethod(method.to_owned())),
         }
     }
@@ -251,6 +252,8 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         "calendar.create" | "calendar.update" | "calendar.remove" => {
             Some(Permission::CalendarWrite)
         }
+        "tasks.lists" | "tasks.tasks" => Some(Permission::TasksRead),
+        "tasks.create" | "tasks.update" | "tasks.remove" => Some(Permission::TasksWrite),
         "storage.get" | "storage.set" => None,
         _ => return Err(Error::UnknownMethod(method.to_owned())),
     })

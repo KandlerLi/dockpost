@@ -193,7 +193,10 @@ sign-in   = ["browser"]
 authorization-endpoint = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
 token-endpoint         = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
 client-id              = "…"   # the app registered for Stillpost
-scopes                 = ["User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "offline_access"]
+scopes                 = [
+    "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "Tasks.ReadWrite",
+    "offline_access",
+]
 ```
 
 The core runs the sign-in flow and holds the credentials. Then it calls the
@@ -350,8 +353,7 @@ Outlook accounts. Both are JSON over HTTPS, so neither needs IMAP or SMTP.
 
 **Outlook setup.** The project registers one app in Microsoft Entra ID for
 personal Microsoft accounts, as a public client with a loopback redirect;
-[outlook.md](outlook.md) describes the registration. The tasks scope joins
-with phase 3. Personal accounts need no admin consent. EWS is
+[outlook.md](outlook.md) describes the registration. Personal accounts need no admin consent. EWS is
 not used; Microsoft is retiring it in Exchange Online.
 
 **How the Graph provider maps mail.** `crates/stillpost-graph-provider`
@@ -373,6 +375,10 @@ serves an account from the API root (`https://graph.microsoft.com/v1.0`):
   (Graph turns it into an exception); changing the series patches its master,
   moved by as much as the occurrence was. Graph names Windows time zones, so
   events carry none; new events are written in their IANA zone.
+- Task lists come from `/me/todo/lists` (without the flagged-email list),
+  tasks from each list's `tasks/delta`; the tasks sync state holds each list's
+  next delta link. To Do keeps a due day as midnight in the user's zone and
+  reports it in UTC, so the provider reads the nearest midnight as the day.
 
 **Unified data model.** The core defines one model that both providers map
 to, so modules never see provider differences:
@@ -384,7 +390,8 @@ to, so modules never see provider differences:
   with the ID of its series
   ([ADR 5](decisions/0005-calendar-events-sync-as-occurrences-in-a-window.md));
   providers serve them through `calendar-store` in `wit/mail.wit`
-- `TaskList`, `Task`
+- `TaskList`, `Task` (title, notes, due day, done, important), served
+  through `tasks-store` in `wit/mail.wit`
 - Every object carries its provider ID and a sync state, so changes map back
   to the right backend.
 

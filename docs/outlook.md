@@ -16,7 +16,7 @@ not with a client secret.
 | Supported account types | Personal Microsoft accounts only (`consumers` authority) |
 | Platform | Mobile and desktop applications (public client) |
 | Redirect URI | `http://127.0.0.1/callback` |
-| Delegated Graph permissions | `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `offline_access` |
+| Delegated Graph permissions | `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Tasks.ReadWrite`, `offline_access` |
 | Client secret or certificate | None |
 
 Stillpost receives the browser's redirect on `http://127.0.0.1:<random
@@ -28,7 +28,7 @@ manifest under `replyUrlsWithType` with `"type": "InstalledClient"`.
 `offline_access` brings a refresh token, so the account keeps syncing without
 signing in again. An account added before a scope joined the list keeps its
 old consent: remove it and add it again to use what the new scope brings,
-such as calendars.
+such as calendars or tasks.
 
 ## Registering your own
 

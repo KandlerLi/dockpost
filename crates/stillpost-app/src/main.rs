@@ -53,9 +53,12 @@ struct SyncEvent {
     error: Option<ErrorInfo>,
 }
 
-/// Syncs the account in the background while the user uses its mail or calendars.
+/// Syncs the account in the background while the user uses its mail, calendars or tasks.
 fn watch_account(app: &AppHandle, account: &Account) {
-    if account.uses("mail.store") || account.uses("calendar.store") {
+    if ["mail.store", "calendar.store", "tasks.store"]
+        .iter()
+        .any(|c| account.uses(c))
+    {
         watch(app, account.id.clone());
     } else {
         app.state::<Watchers>().stop(&account.id);

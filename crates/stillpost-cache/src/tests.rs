@@ -587,3 +587,57 @@ fn keeps_all_day_events_by_date_and_drops_the_events_of_a_removed_calendar() {
     assert_eq!(cache.event(&account_id(), "meeting").unwrap(), None);
     assert!(cache.event(&account_id(), "holiday").unwrap().is_some());
 }
+
+fn task(id: &str, list: &str, due: Option<&str>, done: bool) -> Task {
+    Task {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        list: list.to_owned(),
+        title: id.to_owned(),
+        notes: String::new(),
+        due: due.map(|d| d.parse().unwrap()),
+        done,
+        important: false,
+    }
+}
+
+#[test]
+fn lists_open_tasks_by_due_day_and_drops_the_tasks_of_a_removed_list() {
+    let mut cache = cache_with_account();
+    let list = |id: &str| TaskList {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        name: id.to_owned(),
+        is_default: id == "tasks",
+    };
+    cache
+        .replace_task_lists(&account_id(), &[list("tasks"), list("groceries")])
+        .unwrap();
+    cache
+        .upsert_tasks(&[
+            task("later", "tasks", None, false),
+            task("tomorrow", "tasks", Some("2026-12-15"), false),
+            task("today", "tasks", Some("2026-12-14"), false),
+            task("done", "tasks", Some("2026-12-01"), true),
+            task("milk", "groceries", None, false),
+        ])
+        .unwrap();
+
+    let open: Vec<_> = cache
+        .tasks(&account_id(), false)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.remote_id)
+        .collect();
+    cache
+        .replace_task_lists(&account_id(), &[list("tasks")])
+        .unwrap();
+
+    assert_eq!(open, ["today", "tomorrow", "later", "milk"]);
+    assert_eq!(cache.tasks(&account_id(), true).unwrap().len(), 4);
+    assert_eq!(cache.task(&account_id(), "milk").unwrap(), None);
+    assert_eq!(
+        cache.task(&account_id(), "today").unwrap().unwrap().due,
+        Some("2026-12-14".parse().unwrap())
+    );
+}

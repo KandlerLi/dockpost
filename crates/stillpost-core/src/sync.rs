@@ -19,6 +19,7 @@ const RETRY_MAX: Duration = Duration::from_secs(300);
 const MAILBOX: &str = "Mailbox";
 const EMAIL: &str = "Email";
 const CALENDAR_EVENT: &str = "CalendarEvent";
+const TASK: &str = "Task";
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -28,6 +29,7 @@ pub struct SyncReport {
     pub mailboxes: usize,
     pub emails: usize,
     pub events: usize,
+    pub tasks: usize,
 }
 
 /// The occurrences calendars sync (ADR 5): from 60 days before the current month starts
@@ -46,13 +48,15 @@ pub(crate) fn calendar_window(now: Timestamp) -> calendar::Window {
 }
 
 impl<T: Transport> Core<T> {
-    /// Brings the cached mail and calendars of an account up to date, as far as it uses them.
+    /// Brings the cached mail, calendars and tasks of an account up to date, as far as it
+    /// uses them.
     pub async fn sync_account(&self, id: &AccountId) -> Result<SyncReport, Error> {
         let account = self.account(id)?;
         // A server may offer calendars before its provider add-on can serve them.
-        let calendars =
-            account.uses("calendar.store") && self.provider(&account.provider)?.serves_calendars();
-        let mut report = if account.uses("mail.store") || !calendars {
+        let provider = self.provider(&account.provider)?;
+        let calendars = account.uses("calendar.store") && provider.serves_calendars();
+        let tasks = account.uses("tasks.store") && provider.serves_tasks();
+        let mut report = if account.uses("mail.store") || !(calendars || tasks) {
             self.sync_mail(&account).await?
         } else {
             SyncReport::default()
@@ -60,7 +64,50 @@ impl<T: Transport> Core<T> {
         if calendars {
             report.events = self.sync_calendars(&account).await?;
         }
+        if tasks {
+            report.tasks = self.sync_tasks(&account).await?;
+        }
         Ok(report)
+    }
+
+    /// Brings the cached task lists and tasks up to date.
+    pub(crate) async fn sync_tasks(&self, account: &Account) -> Result<usize, Error> {
+        let id = &account.id;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start_tasks(self.http.clone(), account)
+            .await?;
+        let mut changed = 0;
+        for _ in 0..MAX_ROUNDS {
+            let state = self.cache().sync_state(id, TASK)?;
+            let changes = provider.sync(state.as_deref()).await?;
+            let lists: Vec<_> = changes
+                .lists
+                .into_iter()
+                .map(|l| l.into_model(id))
+                .collect();
+            let tasks = changes
+                .tasks
+                .into_iter()
+                .map(|t| t.into_model(id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut cache = self.cache();
+            cache.replace_task_lists(id, &lists)?;
+            if changes.tasks_reset {
+                cache.remove_all_tasks(id)?;
+            }
+            cache.remove_tasks(id, &changes.removed_tasks)?;
+            cache.upsert_tasks(&tasks)?;
+            match &changes.state {
+                Some(state) => cache.set_sync_state(id, TASK, state)?,
+                None => cache.remove_sync_state(id, TASK)?,
+            }
+            changed += tasks.len() + changes.removed_tasks.len();
+            if !changes.more {
+                break;
+            }
+        }
+        Ok(changed)
     }
 
     /// Brings the cached calendars and the events within the window up to date.

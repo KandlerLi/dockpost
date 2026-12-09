@@ -1,4 +1,4 @@
-//! The provider-neutral model of mail and calendars.
+//! The provider-neutral model of mail, calendars and tasks.
 //!
 //! Every provider (JMAP, Microsoft Graph, …) maps its objects to these types, so
 //! modules such as the mail view never see provider differences. Each object
@@ -151,4 +151,26 @@ pub struct Event {
     /// The IANA time zone it was planned in, such as `Europe/Berlin`.
     pub time_zone: Option<String>,
     pub busy: bool,
+}
+
+/// A task list of an account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskList {
+    pub account: AccountId,
+    pub remote_id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+/// A task. `important` stands for a high JSCalendar priority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    pub account: AccountId,
+    pub remote_id: String,
+    pub list: String,
+    pub title: String,
+    pub notes: String,
+    pub due: Option<Date>,
+    pub done: bool,
+    pub important: bool,
 }

@@ -623,6 +623,7 @@ async fn first_sync_fetches_mailboxes_and_the_newest_emails() {
             mailboxes: 1,
             emails: 2,
             events: 0,
+            tasks: 0,
         }
     );
     assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Lunch?"));
@@ -680,6 +681,7 @@ async fn later_syncs_apply_only_the_changes() {
             mailboxes: 1,
             emails: 4,
             events: 0,
+            tasks: 0,
         }
     );
     assert_eq!(subject(&core, &id, "e1").as_deref(), Some("Hello again"));
@@ -792,11 +794,13 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
                 mailboxes: 0,
                 emails: 1,
                 events: 0,
+                tasks: 0,
             },
             SyncReport {
                 mailboxes: 0,
                 emails: 1,
                 events: 0,
+                tasks: 0,
             }
         ]
     );
@@ -1662,6 +1666,7 @@ fn graph_server() -> FakeServer {
         )
         .route(&format!("POST {GRAPH}/$batch"), 200, None, &batch.to_string())
         .route(&format!("GET {GRAPH}/me/calendars"), 200, None, r#"{"value":[]}"#)
+        .route(&format!("GET {GRAPH}/me/todo/lists"), 200, None, r#"{"value":[]}"#)
         .route(
             &delta("AQMkInbox"),
             200,
@@ -1979,7 +1984,7 @@ async fn signs_in_to_outlook_with_the_registered_app() {
             browser_for(
                 "M.C5-code",
                 "05d9f99d-cf94-4861-82d3-bec4e1ad5762",
-                "User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite offline_access",
+                "User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Tasks.ReadWrite offline_access",
             ),
         )
         .await
@@ -2493,5 +2498,143 @@ async fn keeps_an_outlook_calendar_through_graph() {
             format!("PATCH {}", event("AAMkOcc1")),
             format!("DELETE {}", event("AAMkMaster")),
         ]
+    );
+}
+
+#[tokio::test]
+async fn keeps_microsoft_to_do_tasks_through_graph() {
+    let lists = format!("{GRAPH}/me/todo/lists");
+    let delta = format!("{lists}/AAMkTasks/tasks/delta");
+    let task = |id: &str, title: &str, due: Option<&str>, status: &str| {
+        serde_json::json!({ "id": id, "title": title, "status": status, "importance": "normal",
+            "body": { "content": "", "contentType": "text" },
+            "dueDateTime": due.map(|d| serde_json::json!({ "dateTime": d, "timeZone": "UTC" })) })
+    };
+    let server = FakeServer::default()
+        .route(
+            &format!("GET {GRAPH}/me?$select=id,displayName,mail,userPrincipalName"),
+            200,
+            None,
+            r#"{"id":"7c2a1b5e9d3f4a60","displayName":"Jane Doe","mail":null,"userPrincipalName":"jane@example.com"}"#,
+        )
+        .route(
+            &format!("GET {lists}"),
+            200,
+            None,
+            &serde_json::json!({ "value": [
+                { "id": "AAMkTasks", "displayName": "Tasks", "wellknownListName": "defaultList" },
+                { "id": "AAMkFlagged", "displayName": "Flagged email", "wellknownListName": "flaggedEmails" }
+            ] })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {delta}"),
+            200,
+            None,
+            &serde_json::json!({ "value": [
+                    task("AAMkT1", "Pay rent", Some("2026-12-14T23:00:00.0000000"), "notStarted"),
+                    task("AAMkT2", "Old", None, "completed")
+                ],
+                "@odata.deltaLink": format!("{delta}?$deltatoken=t1") })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {delta}?$deltatoken=t1"),
+            200,
+            None,
+            &serde_json::json!({ "value": [
+                    task("AAMkT1", "Pay rent", Some("2026-12-14T23:00:00.0000000"), "completed"),
+                    { "id": "AAMkT2", "@removed": { "reason": "deleted" } }
+                ],
+                "@odata.deltaLink": format!("{delta}?$deltatoken=t2") })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {delta}?$deltatoken=t2"),
+            200,
+            None,
+            &serde_json::json!({ "value": [], "@odata.deltaLink": format!("{delta}?$deltatoken=t2") })
+                .to_string(),
+        )
+        .route(&format!("POST {lists}/AAMkTasks/tasks"), 201, None, r#"{"id":"AAMkNew"}"#)
+        .route(&format!("PATCH {lists}/AAMkTasks/tasks/AAMkT1"), 200, None, "{}")
+        .route(&format!("DELETE {lists}/AAMkTasks/tasks/AAMkT1"), 204, None, "");
+    let (core, account) = graph_account(server).await;
+    let id = &account.id;
+    assert!(account.uses("tasks.store"));
+
+    assert_eq!(core.sync_tasks(&account).await.unwrap(), 2);
+
+    let lists_cached = core.cache().task_lists(id).unwrap();
+    assert_eq!(lists_cached.len(), 1, "flagged emails are no list of tasks");
+    assert!(lists_cached[0].is_default);
+    let rent = core.cache().task(id, "AAMkT1").unwrap().unwrap();
+    assert_eq!(
+        rent.due,
+        Some("2026-12-15".parse().unwrap()),
+        "midnight in Berlin"
+    );
+    assert!(!rent.done);
+
+    let view = addon(r#"["tasks:read", "tasks:write"]"#);
+    let call = |method: &'static str, params: serde_json::Value| {
+        let (core, view) = (&core, &view);
+        async move { core.addon_call(view, method, params).await }
+    };
+    let open = call("tasks.tasks", serde_json::json!({})).await.unwrap();
+    assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
+    assert_eq!(open[0]["due"], "2026-12-15");
+
+    call(
+        "tasks.create",
+        serde_json::json!({ "account": id.0, "task": { "list": "AAMkTasks", "title": "Call Joe",
+            "due": "2026-12-16", "timeZone": "Europe/Berlin" } }),
+    )
+    .await
+    .unwrap();
+    call(
+        "tasks.update",
+        serde_json::json!({ "account": id.0, "id": "AAMkT1", "task": { "title": "Pay rent", "done": true } }),
+    )
+    .await
+    .unwrap();
+
+    // Each write resyncs from the last delta link: the old task is gone, the rent is done.
+    assert_eq!(core.cache().task(id, "AAMkT2").unwrap(), None);
+    assert!(core.cache().task(id, "AAMkT1").unwrap().unwrap().done);
+    call(
+        "tasks.remove",
+        serde_json::json!({ "account": id.0, "id": "AAMkT1" }),
+    )
+    .await
+    .unwrap();
+    let reader = addon(r#"["tasks:read"]"#);
+    let refused = core
+        .addon_call(
+            &reader,
+            "tasks.remove",
+            serde_json::json!({ "account": id.0, "id": "AAMkT1" }),
+        )
+        .await;
+    assert!(matches!(refused, Err(Error::NotPermitted(_))));
+
+    let bodies: Vec<serde_json::Value> = core
+        .http
+        .bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|b| serde_json::from_str(b).unwrap())
+        .collect();
+    assert_eq!(
+        bodies[0]["dueDateTime"],
+        serde_json::json!({ "dateTime": "2026-12-16T00:00:00", "timeZone": "Europe/Berlin" })
+    );
+    assert_eq!(bodies[1]["status"], "completed");
+    assert!(
+        core.http
+            .requests()
+            .iter()
+            .any(|(key, _)| key == &format!("DELETE {lists}/AAMkTasks/tasks/AAMkT1"))
     );
 }

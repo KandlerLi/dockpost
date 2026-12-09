@@ -11,7 +11,7 @@ use stillpost_addon::Manifest;
 use stillpost_cache::AddonDatabase;
 use stillpost_model::{
     Account, AccountId, Address, Calendar, Date, Email, Event, EventTime, Flags, Mailbox, Role,
-    Timestamp,
+    Task, TaskList, Timestamp,
 };
 use url::{Origin, Url};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
@@ -58,10 +58,25 @@ mod calendar_bindings {
     });
 }
 
+/// Task providers, built on the same imports.
+mod tasks_bindings {
+    wasmtime::component::bindgen!({
+        world: "tasks-provider",
+        path: "../../wit",
+        imports: { default: async },
+        exports: { default: async },
+        with: {
+            "stillpost:mail/http": super::bindings::stillpost::mail::http,
+            "stillpost:mail/database": super::bindings::stillpost::mail::database,
+        },
+    });
+}
+
 pub(crate) use account_bindings::exports::stillpost::mail::account;
 pub(crate) use bindings::exports::stillpost::mail::store;
 use bindings::stillpost::mail::{database, http};
 pub(crate) use calendar_bindings::exports::stillpost::mail::calendar_store as calendar;
+pub(crate) use tasks_bindings::exports::stillpost::mail::tasks_store as tasks;
 
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_JMAP_PROVIDER"));
@@ -185,6 +200,8 @@ pub(crate) struct Provider<T: Transport> {
     mail: Option<bindings::ProviderPre<HostState<T>>>,
     /// Only for providers of `calendar.store`.
     calendar: Option<calendar_bindings::CalendarProviderPre<HostState<T>>>,
+    /// Only for providers of `tasks.store`.
+    tasks: Option<tasks_bindings::TasksProviderPre<HostState<T>>>,
     data: Arc<Mutex<AddonData>>,
     hosts: Vec<String>,
     limits: Limits,
@@ -235,6 +252,10 @@ impl<T: Transport> Provider<T> {
             signs_in: account_bindings::AccountProviderPre::new(pre.clone()).map_err(addon)?,
             calendar: serves("calendar.store")
                 .then(|| calendar_bindings::CalendarProviderPre::new(pre.clone()))
+                .transpose()
+                .map_err(addon)?,
+            tasks: serves("tasks.store")
+                .then(|| tasks_bindings::TasksProviderPre::new(pre.clone()))
                 .transpose()
                 .map_err(addon)?,
             mail: serves_mail
@@ -359,6 +380,34 @@ impl<T: Transport> Provider<T> {
         })
     }
 
+    /// Whether the provider serves tasks, whatever its accounts offer.
+    pub(crate) fn serves_tasks(&self) -> bool {
+        self.tasks.is_some()
+    }
+
+    /// A fresh tasks instance serving `account`.
+    pub(crate) async fn start_tasks(
+        &self,
+        http: Arc<T>,
+        account: &Account,
+    ) -> Result<TasksInstance<T>, Error> {
+        let pre = self
+            .tasks
+            .as_ref()
+            .ok_or_else(|| Error::Addon(format!("{} serves no tasks", self.id)))?;
+        let mut store = self.account_store(http, account).await?;
+        let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
+        Ok(TasksInstance {
+            store,
+            bindings,
+            limits: self.limits,
+            account: tasks::Account {
+                remote_id: account.remote_id.clone(),
+                server: account.server.clone(),
+            },
+        })
+    }
+
     /// A store holding the account's current credentials, reaching only its origin.
     async fn account_store(
         &self,
@@ -421,6 +470,91 @@ impl<T: Transport> CalendarInstance<T> {
         let calendars = self.bindings.stillpost_mail_calendar_store();
         let call = calendars.call_remove(&mut self.store, &self.account, event, scope);
         Ok(within(self.limits, call).await??)
+    }
+}
+
+/// One running tasks provider instance for one account.
+pub(crate) struct TasksInstance<T: Transport> {
+    store: Store<HostState<T>>,
+    bindings: tasks_bindings::TasksProvider,
+    account: tasks::Account,
+    limits: Limits,
+}
+
+impl<T: Transport> TasksInstance<T> {
+    pub(crate) async fn sync(&mut self, state: Option<&str>) -> Result<tasks::Changes, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_tasks_store();
+        let call = store.call_sync(&mut self.store, &self.account, state);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn create(&mut self, details: &tasks::Details) -> Result<String, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_tasks_store();
+        let call = store.call_create(&mut self.store, &self.account, details);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn update(
+        &mut self,
+        list: &str,
+        task: &str,
+        details: &tasks::Details,
+    ) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_tasks_store();
+        let call = store.call_update(&mut self.store, &self.account, list, task, details);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn remove(&mut self, list: &str, task: &str) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_tasks_store();
+        let call = store.call_remove(&mut self.store, &self.account, list, task);
+        Ok(within(self.limits, call).await??)
+    }
+}
+
+impl From<tasks::Error> for Error {
+    fn from(error: tasks::Error) -> Self {
+        match error {
+            tasks::Error::Unauthorized => Error::Unauthorized,
+            tasks::Error::NotPermitted(reason) => Error::NotPermitted(reason),
+            tasks::Error::Unreachable(reason) => Error::Unreachable(reason),
+            tasks::Error::Failed(reason) => Error::Provider(reason),
+        }
+    }
+}
+
+impl tasks::TaskList {
+    pub(crate) fn into_model(self, account: &AccountId) -> TaskList {
+        TaskList {
+            account: account.clone(),
+            remote_id: self.id,
+            name: self.name,
+            is_default: self.is_default,
+        }
+    }
+}
+
+impl tasks::Task {
+    pub(crate) fn into_model(self, account: &AccountId) -> Result<Task, Error> {
+        let due = self
+            .due
+            .map(|d| d.parse::<Date>())
+            .transpose()
+            .map_err(|_| Error::Provider(format!("task {} has an invalid due day", self.id)))?;
+        Ok(Task {
+            account: account.clone(),
+            remote_id: self.id,
+            list: self.list_id,
+            title: self.title,
+            notes: self.notes,
+            due,
+            done: self.done,
+            important: self.important,
+        })
     }
 }
 

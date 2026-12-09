@@ -177,6 +177,39 @@ export interface EventDetails {
   recurrence?: Recurrence;
 }
 
+export interface TaskList {
+  account: string;
+  id: string;
+  name: string;
+  /** Where new tasks go unless the user picks another list. */
+  isDefault: boolean;
+}
+
+export interface Task {
+  account: string;
+  id: string;
+  list: string;
+  title: string;
+  notes: string;
+  /** The day it is due, such as `2026-12-24`. */
+  due: string | null;
+  done: boolean;
+  important: boolean;
+}
+
+/** A task to create, or what an existing one becomes; a task stays in its list. */
+export interface TaskDetails {
+  /** Only when creating. */
+  list?: string;
+  title: string;
+  notes?: string;
+  due?: string | null;
+  done?: boolean;
+  important?: boolean;
+  /** The user's IANA time zone, for servers that keep a due day as a moment. */
+  timeZone?: string;
+}
+
 /** Whether a change applies to one occurrence or to its whole series. */
 export type Scope = "occurrence" | "series";
 
@@ -192,6 +225,8 @@ export interface Events {
   "mail.synced": { account: string; error: ErrorInfo | null };
   /** An account's calendars finished a sync; `error` is null when it succeeded. */
   "calendar.synced": { account: string; error: ErrorInfo | null };
+  /** An account's tasks finished a sync; `error` is null when it succeeded. */
+  "tasks.synced": { account: string; error: ErrorInfo | null };
   /** The user ran one of this view's commands from the palette. */
   command: { id: string };
   /** The user chose another language; already resolved against the add-on's languages. */
@@ -238,6 +273,17 @@ export interface Stillpost {
     create(params: { account: string; event: EventDetails }): Promise<{ id: string }>;
     update(params: { account: string; id: string; event: EventDetails; scope?: Scope }): Promise<void>;
     remove(params: { account: string; id: string; scope?: Scope }): Promise<void>;
+  };
+  /** Task lists and tasks of every account that uses them. */
+  tasks: {
+    /** Needs `tasks:read`. */
+    lists(): Promise<TaskList[]>;
+    /** Open tasks, by due day; with `includeDone`, finished ones after them. Needs `tasks:read`. */
+    tasks(query?: { includeDone?: boolean }): Promise<Task[]>;
+    /** Needs `tasks:write`, as do update and remove. */
+    create(params: { account: string; task: TaskDetails }): Promise<{ id: string }>;
+    update(params: { account: string; id: string; task: TaskDetails }): Promise<void>;
+    remove(params: { account: string; id: string }): Promise<void>;
   };
   /** Settings of this add-on's own, kept by the core; no other add-on sees them. */
   storage: {
@@ -346,6 +392,13 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
       create: (params) => call("calendar.create", params),
       update: (params) => call("calendar.update", params),
       remove: (params) => call("calendar.remove", params),
+    },
+    tasks: {
+      lists: () => call("tasks.lists"),
+      tasks: (query) => call("tasks.tasks", query ?? {}),
+      create: (params) => call("tasks.create", params),
+      update: (params) => call("tasks.update", params),
+      remove: (params) => call("tasks.remove", params),
     },
     storage: {
       get: (key) => call("storage.get", { key }),

@@ -11,7 +11,7 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use stillpost_model::{
     Account, AccountId, Address, Attachment, Calendar, Contract, Date, Email, Event, EventTime,
-    Flags, Mailbox, Role, Thread, TimeZone, Timestamp,
+    Flags, Mailbox, Role, Task, TaskList, Thread, TimeZone, Timestamp,
 };
 
 pub use addon_db::{AddonDatabase, Rows, Value};
@@ -69,6 +69,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_outbox.sql"),
     include_str!("../migrations/0006_account_contracts.sql"),
     include_str!("../migrations/0007_calendar.sql"),
+    include_str!("../migrations/0008_tasks.sql"),
 ];
 
 /// A message being written. `message` is the core's JSON; the cache does not read it.
@@ -646,6 +647,113 @@ impl Cache {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Keeps exactly `lists` for the account, dropping the tasks of every other list.
+    pub fn replace_task_lists(
+        &mut self,
+        account: &AccountId,
+        lists: &[TaskList],
+    ) -> Result<(), Error> {
+        let gone: Vec<String> = self
+            .task_lists(account)?
+            .into_iter()
+            .map(|l| l.remote_id)
+            .filter(|cached| !lists.iter().any(|l| &l.remote_id == cached))
+            .collect();
+        let tx = self.conn.transaction()?;
+        for id in &gone {
+            tx.execute(
+                "DELETE FROM task_list WHERE account = ?1 AND remote_id = ?2",
+                params![account.0, id],
+            )?;
+            tx.execute(
+                "DELETE FROM task WHERE account = ?1 AND list = ?2",
+                params![account.0, id],
+            )?;
+        }
+        for l in lists {
+            tx.execute(
+                "INSERT INTO task_list (account, remote_id, name, is_default) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (account, remote_id) DO UPDATE SET
+                    name = excluded.name, is_default = excluded.is_default",
+                params![account.0, l.remote_id, l.name, l.is_default],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn task_lists(&self, account: &AccountId) -> Result<Vec<TaskList>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT remote_id, name, is_default FROM task_list
+             WHERE account = ?1 ORDER BY is_default DESC, name",
+        )?;
+        let rows = statement.query_map([&account.0], |row| {
+            Ok(TaskList {
+                account: account.clone(),
+                remote_id: row.get(0)?,
+                name: row.get(1)?,
+                is_default: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn upsert_tasks(&mut self, tasks: &[Task]) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for t in tasks {
+            tx.execute(
+                "INSERT OR REPLACE INTO task (account, remote_id, list, title, notes, due, done, important)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    t.account.0,
+                    t.remote_id,
+                    t.list,
+                    t.title,
+                    t.notes,
+                    t.due.map(|d| d.to_string()),
+                    t.done,
+                    t.important
+                ],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn remove_tasks(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {
+        self.remove(
+            account,
+            "DELETE FROM task WHERE account = ?1 AND remote_id = ?2",
+            ids,
+        )
+    }
+
+    /// Removes every cached task of an account, before a full resync.
+    pub fn remove_all_tasks(&self, account: &AccountId) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM task WHERE account = ?1", [&account.0])?;
+        Ok(())
+    }
+
+    pub fn task(&self, account: &AccountId, id: &str) -> Result<Option<Task>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {TASK_COLUMNS} FROM task WHERE account = ?1 AND remote_id = ?2"),
+                params![account.0, id],
+                task_row,
+            )
+            .optional()?)
+    }
+
+    /// An account's tasks, open ones first, each by due day (none last), then title.
+    pub fn tasks(&self, account: &AccountId, include_done: bool) -> Result<Vec<Task>, Error> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {TASK_COLUMNS} FROM task WHERE account = ?1 AND (?2 OR NOT done)
+             ORDER BY done, due IS NULL, due, title, remote_id"
+        ))?;
+        let rows = statement.query_map(params![account.0, include_done], task_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn upsert_emails(&mut self, emails: &[Email]) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
         for e in emails {
@@ -1024,3 +1132,25 @@ fn unknown(index: usize, what: &str, value: &str) -> rusqlite::Error {
 
 #[cfg(test)]
 mod tests;
+
+const TASK_COLUMNS: &str = "account, remote_id, list, title, notes, due, done, important";
+
+fn task_row(row: &Row) -> rusqlite::Result<Task> {
+    let due: Option<String> = row.get(5)?;
+    let due = due
+        .map(|d| {
+            d.parse()
+                .map_err(|e| rusqlite::Error::FromSqlConversionFailure(5, Type::Text, Box::new(e)))
+        })
+        .transpose()?;
+    Ok(Task {
+        account: AccountId(row.get(0)?),
+        remote_id: row.get(1)?,
+        list: row.get(2)?,
+        title: row.get(3)?,
+        notes: row.get(4)?,
+        due,
+        done: row.get(6)?,
+        important: row.get(7)?,
+    })
+}

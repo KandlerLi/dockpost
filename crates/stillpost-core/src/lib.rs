@@ -16,6 +16,7 @@ mod outbox;
 pub mod render;
 mod secrets;
 mod sync;
+mod tasks;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
