@@ -285,16 +285,21 @@ settings: `storage.get` and `storage.set` need no permission and see only
 the calling add-on's keys, up to 1000 keys and 1 MiB per add-on.
 
 **How components are isolated.** Contracts are WIT interfaces in `wit/`. A
-provider component is linked against exactly two things: the core's `http`
-interface and the WASI basics Rust's standard library needs (clocks, random,
-standard streams, with an empty context). Filesystem and socket interfaces
+provider component is linked against exactly three things: the core's `http`
+and `database` interfaces and the WASI basics Rust's standard library needs
+(clocks, random, standard streams, with an empty context). Filesystem and socket interfaces
 are not linked at all, so a component that imports them does not load.
 `http` lets a provider reach the origin of the account it serves, with the
 account's credentials attached by the core, and the hosts in its manifest,
 without them; everything else is refused, and only HTTPS is allowed outside
 loopback. When the server rejects a token, the core renews it and retries
-once. The host checks the manifest before loading: a component must provide
-the contract it is loaded for. Each call into a component is bounded: a
+once. `database` is the add-on's own SQLite file, `addons/<id>.db` next to
+the cache and encrypted with the cache's key. The add-on sends SQL, but the
+core denies `ATTACH`, pragmas and SQLCipher's functions, so it reaches no
+other database and changes no setting. Each database holds at most 100 MiB,
+each statement runs at most five seconds, and a query returns at most 10,000
+rows. The host reads the manifest before loading: every provider is asked to
+sign in, and only one that provides `mail.store` is asked for mail. Each call into a component is bounded: a
 computing budget (wasmtime fuel, which waiting on the network does not use),
 a memory limit, a wall-clock limit, and a size limit on responses passed to
 it. A component that exceeds one is stopped and the error reported; the

@@ -122,6 +122,16 @@ impl<T: Transport> Core<T> {
         })
     }
 
+    /// Keeps each provider's own database in `dir`, encrypted with `key`; without this
+    /// they live in memory.
+    pub fn with_addon_data(mut self, dir: &std::path::Path, key: [u8; 32]) -> Self {
+        for provider in &mut self.providers {
+            let file = dir.join(format!("{}.db", provider.id));
+            provider.keep_data_in(file, key);
+        }
+        self
+    }
+
     /// Signs in with a username and an (app) password to `server`, a host name or URL,
     /// which the add-on `provider` serves.
     pub async fn add_account(

@@ -3,10 +3,12 @@
 //! and grants each one only what its manifest declares.
 
 use std::future::Future;
-use std::sync::{Arc, OnceLock};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use stillpost_addon::Manifest;
+use stillpost_cache::AddonDatabase;
 use stillpost_model::{Account, AccountId, Address, Email, Flags, Mailbox, Role, Timestamp};
 use url::{Origin, Url};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
@@ -32,13 +34,16 @@ mod account_bindings {
         path: "../../wit",
         imports: { default: async },
         exports: { default: async },
-        with: { "stillpost:mail/http": super::bindings::stillpost::mail::http },
+        with: {
+            "stillpost:mail/http": super::bindings::stillpost::mail::http,
+            "stillpost:mail/database": super::bindings::stillpost::mail::database,
+        },
     });
 }
 
 pub(crate) use account_bindings::exports::stillpost::mail::account;
 pub(crate) use bindings::exports::stillpost::mail::store;
-use bindings::stillpost::mail::http;
+use bindings::stillpost::mail::{database, http};
 
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_JMAP_PROVIDER"));
@@ -158,6 +163,7 @@ pub(crate) struct Provider<T: Transport> {
     signs_in: account_bindings::AccountProviderPre<HostState<T>>,
     /// Only for providers of `mail.store`.
     mail: Option<bindings::ProviderPre<HostState<T>>>,
+    data: Arc<Mutex<AddonData>>,
     hosts: Vec<String>,
     limits: Limits,
 }
@@ -183,6 +189,7 @@ impl<T: Transport> Provider<T> {
         let mut linker = Linker::new(engine());
         add_wasi_basics(&mut linker).map_err(addon)?;
         http::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
+        database::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         let pre = linker.instantiate_pre(component).map_err(addon)?;
         let serves_mail = manifest.provides.iter().any(|c| c.as_str() == "mail.store");
         Ok(Self {
@@ -193,6 +200,7 @@ impl<T: Transport> Provider<T> {
                 .then(|| bindings::ProviderPre::new(pre))
                 .transpose()
                 .map_err(addon)?,
+            data: Arc::default(),
             limits,
             hosts: manifest
                 .network
@@ -200,6 +208,14 @@ impl<T: Transport> Provider<T> {
                 .map(|h| h.as_str().to_owned())
                 .collect(),
         })
+    }
+
+    /// Keeps the add-on's database in `file`, encrypted with `key`, instead of in memory.
+    pub(crate) fn keep_data_in(&mut self, file: PathBuf, key: [u8; 32]) {
+        self.data = Arc::new(Mutex::new(AddonData {
+            file: Some((file, key)),
+            open: None,
+        }));
     }
 
     /// Asks the provider whom fresh `credentials` at `server` belong to.
@@ -233,6 +249,7 @@ impl<T: Transport> Provider<T> {
             account,
             credentials,
             refreshed: false,
+            data: Arc::clone(&self.data),
             limits: MemoryLimit(self.limits.memory),
             grant: Grant {
                 origin,
@@ -436,8 +453,89 @@ struct HostState<T> {
     account: AccountId,
     credentials: Credentials,
     refreshed: bool,
+    data: Arc<Mutex<AddonData>>,
     limits: MemoryLimit,
     grant: Grant,
+}
+
+/// An add-on's database, opened on first use: in its file once the core knows where,
+/// else in memory.
+#[derive(Default)]
+pub(crate) struct AddonData {
+    file: Option<(PathBuf, [u8; 32])>,
+    open: Option<AddonDatabase>,
+}
+
+impl AddonData {
+    fn database(&mut self) -> Result<&AddonDatabase, String> {
+        if self.open.is_none() {
+            let database = match &self.file {
+                Some((path, key)) => {
+                    if let Some(dir) = path.parent() {
+                        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                    }
+                    AddonDatabase::open(path, key)
+                }
+                None => AddonDatabase::open_in_memory(),
+            };
+            self.open = Some(database.map_err(|e| e.to_string())?);
+        }
+        Ok(self.open.as_ref().expect("opened above"))
+    }
+}
+
+// ponytail: statements run on the async worker; they are bounded to five seconds, move
+// them to spawn_blocking if add-ons start waiting on each other.
+impl<T: Transport> database::Host for HostState<T> {
+    async fn execute(&mut self, sql: String, params: Vec<database::Value>) -> Result<u64, String> {
+        let mut data = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+        data.database()?
+            .execute(&sql, &values(params))
+            .map_err(|e| e.to_string())
+    }
+
+    async fn query(
+        &mut self,
+        sql: String,
+        params: Vec<database::Value>,
+    ) -> Result<database::Rows, String> {
+        let mut data = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+        let rows = data
+            .database()?
+            .query(&sql, &values(params))
+            .map_err(|e| e.to_string())?;
+        Ok(database::Rows {
+            columns: rows.columns,
+            rows: rows
+                .rows
+                .into_iter()
+                .map(|row| {
+                    row.into_iter()
+                        .map(|value| match value {
+                            stillpost_cache::Value::Null => database::Value::Null,
+                            stillpost_cache::Value::Integer(i) => database::Value::Integer(i),
+                            stillpost_cache::Value::Real(r) => database::Value::Real(r),
+                            stillpost_cache::Value::Text(t) => database::Value::Text(t),
+                            stillpost_cache::Value::Blob(b) => database::Value::Blob(b),
+                        })
+                        .collect()
+                })
+                .collect(),
+        })
+    }
+}
+
+fn values(params: Vec<database::Value>) -> Vec<stillpost_cache::Value> {
+    params
+        .into_iter()
+        .map(|value| match value {
+            database::Value::Null => stillpost_cache::Value::Null,
+            database::Value::Integer(i) => stillpost_cache::Value::Integer(i),
+            database::Value::Real(r) => stillpost_cache::Value::Real(r),
+            database::Value::Text(t) => stillpost_cache::Value::Text(t),
+            database::Value::Blob(b) => stillpost_cache::Value::Blob(b),
+        })
+        .collect()
 }
 
 impl<T: Transport> WasiView for HostState<T> {

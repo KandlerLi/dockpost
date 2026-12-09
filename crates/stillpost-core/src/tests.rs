@@ -1523,3 +1523,39 @@ fn the_cache_key_is_created_once_and_kept_in_the_keychain() {
     assert_eq!(cache_key().unwrap(), key);
     assert_ne!(key, [0; 32]);
 }
+
+#[tokio::test]
+async fn a_provider_keeps_its_own_database_and_reaches_no_other() {
+    let (mut first, provider) = misbehaving("database").await;
+    let account = Account {
+        id: AccountId("test:database".to_owned()),
+        provider: "org.example.test".to_owned(),
+        remote_id: "database".to_owned(),
+        name: "test".to_owned(),
+        server: "https://limits.example.com/".to_owned(),
+        contracts: Vec::new(),
+    };
+
+    let once = first.sync(&no_states()).await.unwrap();
+    let mut again = provider
+        .start(std::sync::Arc::new(FakeServer::default()), &account)
+        .await
+        .unwrap();
+    let twice = again.sync(&no_states()).await.unwrap();
+    let (mut other, _) = misbehaving("database").await;
+    let elsewhere = other.sync(&no_states()).await.unwrap();
+
+    assert_eq!(once.mailboxes[0].total, 1);
+    assert_eq!(
+        twice.mailboxes[0].total, 2,
+        "the database outlives an instance"
+    );
+    assert_eq!(
+        elsewhere.mailboxes[0].total, 1,
+        "another provider has its own"
+    );
+    assert_eq!(
+        once.mailboxes[0].unread, 1,
+        "the mail cache stayed out of reach"
+    );
+}

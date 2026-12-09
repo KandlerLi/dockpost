@@ -34,6 +34,29 @@ interface http {
     send: func(request: request) -> result<response, error>;
 }
 
+/// The add-on's own SQLite database, provided by the core. It holds only the add-on's
+/// tables: no other database, no pragmas, at most 100 MiB, five seconds per statement.
+interface database {
+    variant value {
+        null,
+        integer(s64),
+        real(f64),
+        text(string),
+        blob(list<u8>),
+    }
+
+    record rows {
+        columns: list<string>,
+        rows: list<list<value>>,
+    }
+
+    /// Runs one statement and returns how many rows it changed.
+    execute: func(sql: string, params: list<value>) -> result<u64, string>;
+
+    /// Runs one statement and returns its rows, at most 10,000 of them.
+    query: func(sql: string, params: list<value>) -> result<rows, string>;
+}
+
 /// Implemented by every provider: whom a sign-in belongs to and what it offers.
 interface account {
     record signed-in {
@@ -212,6 +235,7 @@ interface store {
 /// A provider add-on: it signs accounts in and serves the contracts they offer.
 world account-provider {
     import http;
+    import database;
     export account;
 }
 

@@ -1,12 +1,14 @@
 //! A provider for the add-on host's tests: the account's remote id picks how it
 //! misbehaves (`loop`, `allocate`); any other id syncs nothing, successfully. Signing in
-//! offers `org.example.tickets`, a contract that is not mail.
+//! offers `org.example.tickets`, a contract that is not mail. `database` counts its
+//! syncs in its own database and reports the count as a mailbox's `total`, and whether
+//! reaching another database failed as its `unread` (1).
 
 wit_bindgen::generate!({ world: "provider", path: "../../wit" });
 
 use exports::stillpost::mail::account::{self, SignedIn};
 use exports::stillpost::mail::store::{self, Account, Changes, Error, States};
-use stillpost::mail::http;
+use stillpost::mail::{database, http};
 
 struct Test;
 
@@ -39,6 +41,36 @@ impl store::Guest for Test {
             "loop" => loop {
                 std::hint::black_box(());
             },
+            "database" => {
+                database::execute("CREATE TABLE IF NOT EXISTS visit (at INTEGER)", &[])
+                    .map_err(Error::Failed)?;
+                database::execute("INSERT INTO visit VALUES (1)", &[]).map_err(Error::Failed)?;
+                let rows =
+                    database::query("SELECT count(*) FROM visit", &[]).map_err(Error::Failed)?;
+                let Some(database::Value::Integer(count)) = rows.rows[0].first().cloned() else {
+                    return Err(Error::Failed("no count".to_owned()));
+                };
+                let escaped = database::query("SELECT * FROM account", &[]).is_ok()
+                    || database::execute("ATTACH DATABASE 'cache.db' AS cache", &[]).is_ok();
+                Ok(Changes {
+                    mailboxes_complete: false,
+                    mailboxes: vec![store::Mailbox {
+                        id: "visits".to_owned(),
+                        name: "visits".to_owned(),
+                        parent: None,
+                        role: None,
+                        sort_order: 0,
+                        total: count as u64,
+                        unread: u64::from(!escaped),
+                    }],
+                    removed_mailboxes: Vec::new(),
+                    emails_reset: false,
+                    emails: Vec::new(),
+                    removed_emails: Vec::new(),
+                    states,
+                    more: false,
+                })
+            }
             "allocate" => {
                 let mut held = Vec::new();
                 loop {

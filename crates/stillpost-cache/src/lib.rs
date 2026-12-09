@@ -3,6 +3,8 @@
 //! Providers write what they sync; everything is keyed by account, and removing
 //! an account removes all of its data.
 
+mod addon_db;
+
 use std::path::Path;
 
 use rusqlite::types::Type;
@@ -11,6 +13,8 @@ use stillpost_model::{
     Account, AccountId, Address, Attachment, Contract, Email, Flags, Mailbox, Role, Thread,
     Timestamp,
 };
+
+pub use addon_db::{AddonDatabase, Rows, Value};
 
 /// The schema, one migration per entry; never edit an entry once released.
 const MIGRATIONS: &[&str] = &[
@@ -56,6 +60,8 @@ pub enum Error {
     NewerSchema { found: usize, supported: usize },
     #[error("cannot replace the cache file: {0}")]
     Io(String),
+    #[error("{0}")]
+    TooLarge(String),
 }
 
 pub struct Cache {
