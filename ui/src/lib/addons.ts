@@ -7,6 +7,8 @@ export interface AddonView {
   slot: string | null;
   url: string;
   permissions: string[];
+  /** The languages its strings come in; always includes English. */
+  languages: string[];
 }
 
 /** Calls a core function on an add-on's behalf; the core checks its permissions. */

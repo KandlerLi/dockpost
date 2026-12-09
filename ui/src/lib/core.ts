@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type { AddonView, CoreCall } from "./addons";
+import { t } from "./i18n.svelte";
 
 export interface AccountView {
   id: string;
@@ -61,7 +62,7 @@ export const addonCall: CoreCall = (addon, method, params) =>
 
 /** The message of a rejected core call: the core sends plain strings. */
 export function errorMessage(error: unknown): string {
-  return typeof error === "string" ? error : "The core is not reachable outside the Stillpost window";
+  return typeof error === "string" ? error : t("core.unreachable");
 }
 
 export function hostOf(url: string): string {
@@ -75,7 +76,8 @@ export function hostOf(url: string): string {
 /** A link clicked in a message, for the user to confirm before it opens. */
 export interface ClickedLink {
   url: string;
-  warning: string | null;
+  /** The domain uses international letters, which can imitate another domain. */
+  lookalike: boolean;
 }
 
 /** Hands every link clicked in a message to `listener`; the latest listener wins. */

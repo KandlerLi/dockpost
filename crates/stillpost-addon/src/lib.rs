@@ -19,13 +19,31 @@ pub struct Manifest {
     pub permissions: Vec<Permission>,
     #[serde(default)]
     pub network: Vec<Host>,
+    /// The languages its strings come in; English is required for any add-on with a view.
+    #[serde(default)]
+    pub languages: Vec<Language>,
     #[serde(default)]
     pub contributes: Contributes,
 }
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, Error> {
-        Ok(toml::from_str(text)?)
+        let manifest: Self = toml::from_str(text)?;
+        let has_view = manifest.contributes.rail.is_some()
+            || manifest
+                .provides
+                .iter()
+                .any(|c| c.as_str().ends_with(".view"));
+        let english = manifest.languages.iter().any(|l| l.as_str() == "en");
+        if (has_view || !manifest.languages.is_empty()) && !english {
+            return Err(Error::NoEnglish);
+        }
+        Ok(manifest)
+    }
+
+    /// Whether the add-on has strings in `language`.
+    pub fn speaks(&self, language: &str) -> bool {
+        self.languages.iter().any(|l| l.as_str() == language)
     }
 }
 
@@ -33,6 +51,38 @@ impl Manifest {
 pub enum Error {
     #[error(transparent)]
     Toml(#[from] toml::de::Error),
+    #[error("an add-on with a view must list English (\"en\") in its languages")]
+    NoEnglish,
+}
+
+/// A language tag such as `en`, `de` or `pt-BR` (BCP 47, as `Intl` reads it).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Language(String);
+
+impl TryFrom<String> for Language {
+    type Error = InvalidValue;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let mut parts = value.split('-');
+        let primary = parts.next().unwrap_or_default();
+        let valid = (2..=3).contains(&primary.len())
+            && primary.bytes().all(|b| b.is_ascii_lowercase())
+            && parts.all(|p| {
+                (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric())
+            });
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(invalid("language", &value))
+        }
+    }
+}
+
+impl Language {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +285,7 @@ provides    = ["mail.view"]
 requires    = ["mail.store ^1"]
 permissions = ["mail:read", "mail:write", "notifications"]
 network     = []
+languages   = ["en", "de"]
 
 [contributes]
 rail     = { icon = "inbox.svg", title = "Inbox Zero" }
@@ -261,6 +312,20 @@ settings = "settings.json"
         );
         assert!(m.network.is_empty());
         assert_eq!(m.contributes.rail.unwrap().title, "Inbox Zero");
+    }
+
+    #[test]
+    fn an_add_on_with_a_view_must_speak_english() {
+        let view = "id = \"org.example.v\"\nversion = \"1.0.0\"\nprovides = [\"mail.view\"]";
+
+        assert!(matches!(Manifest::parse(view), Err(Error::NoEnglish)));
+        assert!(matches!(
+            Manifest::parse(&format!("{view}\nlanguages = [\"de\"]")),
+            Err(Error::NoEnglish)
+        ));
+        let m = Manifest::parse(&format!("{view}\nlanguages = [\"en\", \"pt-BR\"]")).unwrap();
+        assert!(m.speaks("pt-BR") && !m.speaks("de"));
+        assert!(Manifest::parse(&format!("{view}\nlanguages = [\"en\", \"English\"]")).is_err());
     }
 
     #[test]

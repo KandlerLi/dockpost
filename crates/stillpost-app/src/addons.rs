@@ -30,6 +30,7 @@ pub struct AddonView {
     slot: Option<String>,
     url: String,
     permissions: Vec<&'static str>,
+    languages: Vec<String>,
 }
 
 pub struct Addons {
@@ -67,6 +68,7 @@ impl Addons {
                     .map(|c| c.as_str().to_owned()),
                 url: format!("{ORIGIN}/{}/index.html", m.id.as_str()),
                 permissions: m.permissions.iter().map(|p| p.as_str()).collect(),
+                languages: m.languages.iter().map(|l| l.as_str().to_owned()).collect(),
             })
             .collect()
     }

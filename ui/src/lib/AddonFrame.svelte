@@ -3,6 +3,7 @@
 
   import { type AddonView, type CoreCall, serve, tokens, viewCommands } from "./addons";
   import { addonCall, onSyncEvents } from "./core";
+  import { t, viewLanguage } from "./i18n.svelte";
   import { registerCommand, shell, unregisterCommands } from "./shell.svelte";
 
   let { view }: { view: AddonView } = $props();
@@ -10,6 +11,13 @@
   let frame: HTMLIFrameElement | undefined = $state();
   let stopped = $state(false);
   let disconnect: (() => void) | undefined;
+  let sendLanguage: ((language: string) => void) | undefined = $state();
+  let sentLanguage = "";
+
+  $effect(() => {
+    const language = viewLanguage(view.languages);
+    if (sendLanguage && language !== sentLanguage) sendLanguage(language);
+  });
 
   /**
    * Connects the view when it announces itself. A second announcement means a new page
@@ -22,7 +30,8 @@
       return;
     }
     const { port1, port2 } = new MessageChannel();
-    const connect: ConnectMessage = { type: "stillpost:connect", protocol: PROTOCOL };
+    sentLanguage = viewLanguage(view.languages);
+    const connect: ConnectMessage = { type: "stillpost:connect", protocol: PROTOCOL, language: sentLanguage };
     // The sandboxed view has an opaque origin, so "*" is the only target that reaches it.
     frame.contentWindow.postMessage(connect, "*", [port2]);
     const prefix = `${view.id}:`;
@@ -44,6 +53,10 @@
       return addonCall(addon, method, params);
     };
     const send = serve(port1, view.id, call);
+    sendLanguage = (language) => {
+      sentLanguage = language;
+      send({ kind: "event", name: "language", data: { language } });
+    };
 
     const root = document.documentElement;
     const sendTokens = () => send(tokens(getComputedStyle(root)));
@@ -61,6 +74,7 @@
       scheme.removeEventListener("change", sendTokens);
       unsubscribe();
       unregisterCommands(prefix);
+      sendLanguage = undefined;
       port1.close();
     };
   }
@@ -76,7 +90,7 @@
 <svelte:window {onmessage} />
 
 {#if stopped}
-  <p class="stopped" role="alert">{view.title} left its page and was stopped.</p>
+  <p class="stopped" role="alert">{t("frame.stopped", { title: view.title })}</p>
 {:else}
   <iframe
     bind:this={frame}

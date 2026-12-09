@@ -3,6 +3,7 @@
   import type { OutgoingMessage, Stillpost } from "@stillpost/sdk";
 
   import { formatRecipients, parseRecipients } from "./addresses";
+  import { t } from "./i18n.svelte";
 
   let {
     stillpost,
@@ -54,7 +55,7 @@
     clearTimeout(timer);
     const saved = await stillpost.mail.saveDraft({ account, draft, message: current().message });
     draft = saved.id;
-    status = "Draft saved";
+    status = t("compose.saved");
   }
 
   function changed() {
@@ -66,11 +67,11 @@
   async function send() {
     const { message: next, invalid } = current();
     if (invalid.length) {
-      error = `Not an email address: ${invalid.join(", ")}`;
+      error = t("compose.invalid", { addresses: invalid.join(", ") });
       return;
     }
     if (!next.to.length && !next.cc?.length) {
-      error = "Add at least one recipient.";
+      error = t("compose.noRecipient");
       return;
     }
     busy = true;
@@ -116,26 +117,26 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="compose" aria-label="New message" onsubmit={(e) => (e.preventDefault(), send())} {onkeydown}>
+<form class="compose" aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown}>
   <label>
-    <span>To</span>
+    <span>{t("compose.to")}</span>
     <!-- svelte-ignore a11y_autofocus -->
     <input bind:value={to} oninput={changed} autofocus={!to} autocomplete="off" />
-    {#if !showCc}<button type="button" class="link" onclick={() => (showCc = true)}>Cc</button>{/if}
+    {#if !showCc}<button type="button" class="link" onclick={() => (showCc = true)}>{t("compose.cc")}</button>{/if}
   </label>
   {#if showCc}
-    <label><span>Cc</span><input bind:value={cc} oninput={changed} autocomplete="off" /></label>
+    <label><span>{t("compose.cc")}</span><input bind:value={cc} oninput={changed} autocomplete="off" /></label>
   {/if}
-  <label><span>Subject</span><input bind:value={subject} oninput={changed} /></label>
+  <label><span>{t("compose.subject")}</span><input bind:value={subject} oninput={changed} /></label>
   <!-- svelte-ignore a11y_autofocus -->
-  <textarea bind:value={text} oninput={changed} aria-label="Message" autofocus={Boolean(to)}></textarea>
+  <textarea bind:value={text} oninput={changed} aria-label={t("compose.message")} autofocus={Boolean(to)}></textarea>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <footer>
-    <Button variant="primary" type="submit" disabled={busy}>Send</Button>
-    <span class="muted">Ctrl Enter sends · Esc keeps it as a draft</span>
+    <Button variant="primary" type="submit" disabled={busy}>{t("compose.send")}</Button>
+    <span class="muted">{t("compose.hint")}</span>
     <span class="status muted" role="status">{status}</span>
-    <Button variant="quiet" type="button" onclick={close}>Close</Button>
-    <Button variant="quiet" type="button" onclick={discard}>Discard</Button>
+    <Button variant="quiet" type="button" onclick={close}>{t("compose.close")}</Button>
+    <Button variant="quiet" type="button" onclick={discard}>{t("compose.discard")}</Button>
   </footer>
 </form>
 

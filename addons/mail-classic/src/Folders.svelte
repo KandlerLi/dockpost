@@ -3,6 +3,7 @@
   import type { Account, Mailbox, Stillpost } from "@stillpost/sdk";
 
   import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey } from "./folders";
+  import { t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { ICON_NAMES, type IconName } from "./icons";
 
@@ -67,16 +68,16 @@
   }
 </script>
 
-<nav aria-label="Folders">
+<nav aria-label={t("folders")}>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if accounts.length === 0}<p class="muted">No accounts yet.</p>{/if}
+  {#if accounts.length === 0}<p class="muted">{t("noAccounts")}</p>{/if}
   {#each accounts as account (account.id)}
     {@const isEditing = editing === account.id}
     {@const hidden = mine(account.id).hidden}
     <div class="account">
       <h2>{account.name}</h2>
       <Button variant="quiet" aria-pressed={isEditing} onclick={() => ((editing = isEditing ? null : account.id), (picking = null))}>
-        {isEditing ? "Done" : "Edit"}
+        {t(isEditing ? "folders.done" : "folders.edit")}
       </Button>
     </div>
     <ul>
@@ -101,26 +102,26 @@
             <span class="grip" aria-hidden="true">⠿</span>
             <button
               class="icon"
-              aria-label="Change the icon of {folder.name}"
+              aria-label={t("folders.changeIcon", { name: folder.name })}
               aria-expanded={picking === folder.id}
               onclick={() => (picking = picking === folder.id ? null : folder.id)}
             >
               <Icon name={icon} />
             </button>
             <span class="name">{folder.name}</span>
-            <button aria-label="Move {folder.name} up" disabled={i === 0} onclick={() => shift(account.id, folder.id, -1)}>↑</button>
-            <button aria-label="Move {folder.name} down" onclick={() => shift(account.id, folder.id, 1)}>↓</button>
+            <button aria-label={t("folders.up", { name: folder.name })} disabled={i === 0} onclick={() => shift(account.id, folder.id, -1)}>↑</button>
+            <button aria-label={t("folders.down", { name: folder.name })} onclick={() => shift(account.id, folder.id, 1)}>↓</button>
             <button
-              aria-label="{hidden.includes(folder.id) ? 'Show' : 'Hide'} {folder.name}"
+              aria-label={t(hidden.includes(folder.id) ? "folders.showLabel" : "folders.hideLabel", { name: folder.name })}
               onclick={() => toggleHidden(account.id, folder.id)}
             >
-              {hidden.includes(folder.id) ? "Show" : "Hide"}
+              {t(hidden.includes(folder.id) ? "folders.show" : "folders.hide")}
             </button>
           </li>
           {#if picking === folder.id}
-            <li class="picker" role="group" aria-label="Icons for {folder.name}">
+            <li class="picker" role="group" aria-label={t("folders.icons", { name: folder.name })}>
               {#each ICON_NAMES as name (name)}
-                <button aria-label={name} aria-pressed={icon === name} onclick={() => setIcon(account.id, folder.id, name)}>
+                <button aria-label={t(`icon.${name}`)} title={t(`icon.${name}`)} aria-pressed={icon === name} onclick={() => setIcon(account.id, folder.id, name)}>
                   <Icon {name} size={18} />
                 </button>
               {/each}

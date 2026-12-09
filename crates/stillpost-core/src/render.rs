@@ -133,7 +133,8 @@ fn image<'v>(src: &'v str, remote_allowed: bool, blocked: &AtomicBool) -> Option
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Link {
     pub url: String,
-    pub warning: Option<String>,
+    /// The domain uses international letters, which can imitate another domain.
+    pub lookalike: bool,
 }
 
 /// The target of a click on a rendered link, from the query of its `/link` URL.
@@ -146,22 +147,16 @@ pub fn clicked(query: &str) -> Option<Link> {
 pub fn openable(url: &str) -> Option<Link> {
     let url = Url::parse(url).ok()?;
     matches!(url.scheme(), "http" | "https" | "mailto").then(|| Link {
-        warning: link_warning(&url),
+        lookalike: is_lookalike(&url),
         url: url.into(),
     })
 }
 
 /// An internationalised domain, whose letters may imitate another (`xn--` labels, RFC 3492).
-fn link_warning(target: &Url) -> Option<String> {
-    let host = target.host_str()?;
-    host.split('.')
-        .any(|label| label.starts_with("xn--"))
-        .then(|| {
-            format!(
-                "{host} uses international letters, which can imitate another domain. \
-                 Check it before you open it."
-            )
-        })
+fn is_lookalike(target: &Url) -> bool {
+    target
+        .host_str()
+        .is_some_and(|host| host.split('.').any(|label| label.starts_with("xn--")))
 }
 
 #[cfg(test)]
@@ -310,7 +305,7 @@ mod tests {
         let link = clicked("to=https%3A%2F%2Fshop.example%2Fa%3Fb%3Dc").unwrap();
 
         assert_eq!(link.url, "https://shop.example/a?b=c");
-        assert_eq!(link.warning, None);
+        assert!(!link.lookalike);
         assert!(clicked("to=javascript%3Aalert(1)").is_none());
         assert!(clicked("to=file%3A%2F%2F%2Fetc%2Fpasswd").is_none());
         assert!(clicked("other=x").is_none());
@@ -322,7 +317,7 @@ mod tests {
         let lookalike = Url::parse("https://xn--pypal-4ve.com/login").unwrap();
         let plain = Url::parse("https://paypal.com/login").unwrap();
 
-        assert!(link_warning(&lookalike).is_some());
-        assert!(link_warning(&plain).is_none());
+        assert!(is_lookalike(&lookalike));
+        assert!(!is_lookalike(&plain));
     }
 }

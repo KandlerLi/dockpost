@@ -1,5 +1,6 @@
 <script lang="ts">
   import { type Command, filterCommands } from "./commands";
+  import { t } from "./i18n.svelte";
   import { shell } from "./shell.svelte";
 
   let query = $state("");
@@ -52,7 +53,7 @@
 
 {#if shell.paletteOpen}
   <div class="backdrop" role="presentation" onclick={close}></div>
-  <div class="palette" role="dialog" aria-modal="true" aria-label="Commands">
+  <div class="palette" role="dialog" aria-modal="true" aria-label={t("palette.label")}>
     <input
       bind:this={input}
       bind:value={query}
@@ -62,11 +63,11 @@
       aria-expanded="true"
       aria-controls="command-results"
       aria-activedescendant={activeId}
-      placeholder="Type a command"
+      placeholder={t("palette.placeholder")}
       autocomplete="off"
       spellcheck="false"
     />
-    <ul id="command-results" role="listbox" aria-label="Matching commands">
+    <ul id="command-results" role="listbox" aria-label={t("palette.results")}>
       {#each results as command, i (command.id)}
         <!-- Keyboard selection runs through the combobox input (aria-activedescendant). -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -81,7 +82,7 @@
           {#if command.shortcut}<kbd>{command.shortcut}</kbd>{/if}
         </li>
       {:else}
-        <li class="none">No matching command</li>
+        <li class="none">{t("palette.none")}</li>
       {/each}
     </ul>
   </div>

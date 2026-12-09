@@ -16,6 +16,8 @@ export interface ReadyMessage {
 export interface ConnectMessage {
   type: "stillpost:connect";
   protocol: typeof PROTOCOL;
+  /** The user's language, resolved against the add-on's `languages`. */
+  language: string;
 }
 
 /** A call from the view to a core function. */

@@ -178,6 +178,7 @@ provides    = ["mail.view"]
 requires    = ["mail.store ^1"]
 permissions = ["mail:read", "mail:write", "notifications"]
 network     = []            # allowed hosts; empty = none
+languages   = ["en", "de"]  # English required for views
 
 [contributes]
 rail     = { icon = "inbox.svg", title = "Inbox Zero" }
@@ -193,7 +194,10 @@ English, which the manifest check enforces. When an add-on lacks the chosen
 language, it falls back to the base language (`de` for `de-AT`), then to
 English. The shell hands the language to each view on connect and when it
 changes, as it does the design tokens, and views format dates and numbers
-with it.
+with it. The shell keeps the choice in its own storage. Views get it in the
+`connect` message and in `language` events, and the SDK's `translate()`
+looks strings up with English as the fallback, including plural forms.
+Errors from the core are still English text until they carry codes (#20).
 
 ### Docking points
 

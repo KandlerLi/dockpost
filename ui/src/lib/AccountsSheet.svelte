@@ -11,6 +11,7 @@
     onSyncEvents,
     removeAccount,
   } from "./core";
+  import { t } from "./i18n.svelte";
   import { shell } from "./shell.svelte";
 
   let accounts: AccountView[] = $state([]);
@@ -90,11 +91,11 @@
   }
 
   function summary(state: MailboxView[] | string | undefined): string {
-    if (state === undefined || state.length === 0) return "Syncing…";
+    if (state === undefined || state.length === 0) return t("accounts.syncing");
     if (typeof state === "string") return state;
     const inbox = state.find((m) => m.role === "inbox");
-    const folders = `${state.length} ${state.length === 1 ? "folder" : "folders"}`;
-    return inbox ? `${folders} · ${inbox.unread} unread in Inbox` : folders;
+    const folders = t("accounts.folders", { count: state.length });
+    return inbox ? t("accounts.inbox", { folders, count: inbox.unread }) : folders;
   }
 
   function close() {
@@ -104,8 +105,8 @@
 
 <dialog bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="accounts-title">
   <header>
-    <h2 id="accounts-title">Accounts</h2>
-    <button class="ghost" onclick={close} aria-label="Close">✕</button>
+    <h2 id="accounts-title">{t("accounts.title")}</h2>
+    <button class="ghost" onclick={close} aria-label={t("close")}>✕</button>
   </header>
 
   {#if accounts.length}
@@ -118,64 +119,59 @@
           </div>
           {#if confirming === account.id}
             <span class="confirm">
-              Remove it and its cached mail?
-              <button class="danger" onclick={() => remove(account.id)}>Remove</button>
-              <button class="ghost" onclick={() => (confirming = null)}>Cancel</button>
+              {t("accounts.confirmRemove")}
+              <button class="danger" onclick={() => remove(account.id)}>{t("accounts.remove")}</button>
+              <button class="ghost" onclick={() => (confirming = null)}>{t("cancel")}</button>
             </span>
           {:else}
-            <button class="ghost" onclick={() => (confirming = account.id)}>Remove</button>
+            <button class="ghost" onclick={() => (confirming = account.id)}>{t("accounts.remove")}</button>
           {/if}
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="muted">No accounts yet.</p>
+    <p class="muted">{t("accounts.none")}</p>
   {/if}
 
   <form onsubmit={add}>
-    <h3>Add an account</h3>
+    <h3>{t("accounts.add")}</h3>
     <label>
-      Server
+      {t("accounts.server")}
       <input bind:value={server} placeholder="mail.example.com" required autocomplete="url" />
     </label>
-    <div class="methods" role="radiogroup" aria-label="Sign-in method">
-      <label class="method"><input type="radio" bind:group={method} value="browser" /> In the browser</label>
-      <label class="method"><input type="radio" bind:group={method} value="password" /> App password</label>
+    <div class="methods" role="radiogroup" aria-label={t("accounts.method")}>
+      <label class="method"><input type="radio" bind:group={method} value="browser" /> {t("accounts.browser")}</label>
+      <label class="method"><input type="radio" bind:group={method} value="password" /> {t("accounts.appPassword")}</label>
     </div>
     {#if method === "browser"}
       <details>
-        <summary>Identity provider (optional)</summary>
-        <p class="muted small">
-          Only if the server's accounts come from a separate identity provider. Leave empty to sign
-          in with the mail server itself.
-        </p>
+        <summary>{t("accounts.idp")}</summary>
+        <p class="muted small">{t("accounts.idpHelp")}</p>
         <label>
-          Issuer URL
+          {t("accounts.issuer")}
           <input bind:value={issuer} placeholder="https://id.example.com" autocomplete="off" />
         </label>
         <label>
-          Client ID
+          {t("accounts.clientId")}
           <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
         </label>
       </details>
     {:else}
       <label>
-        Username
+        {t("accounts.username")}
         <input bind:value={username} placeholder="jane@example.com" required autocomplete="username" />
       </label>
       <label>
-        App password
+        {t("accounts.appPassword")}
         <input bind:value={password} type="password" required autocomplete="current-password" />
       </label>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" disabled={busy}>
-      {#if busy}{method === "browser" ? "Waiting for the browser…" : "Signing in…"}{:else}Add account{/if}
+      {#if busy}{t(method === "browser" ? "accounts.waiting" : "accounts.signingIn")}{:else}{t("accounts.submit")}{/if}
     </button>
     <p class="muted small">
-      {method === "browser"
-        ? "You sign in on the provider's own page. Stillpost only receives a token, kept in your system's keychain."
-        : "The password is kept in your system's keychain, never in Stillpost's files."}
+      {t(method === "browser" ? "accounts.browserHelp" : "accounts.passwordHelp")}
     </p>
   </form>
 </dialog>

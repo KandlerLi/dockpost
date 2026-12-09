@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { t } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import { shell } from "./shell.svelte";
 </script>
 
-<nav class="rail" aria-label="Add-ons">
+<nav class="rail" aria-label={t("rail.addons")}>
   <div class="logo"><Logo /></div>
 
   <ul>
@@ -21,12 +22,17 @@
     {/each}
   </ul>
 
-  <button title="Accounts" aria-label="Accounts" onclick={() => (shell.sheet = "accounts")}>
+  <button title={t("rail.accounts")} aria-label={t("rail.accounts")} onclick={() => (shell.sheet = "accounts")}>
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0" />
     </svg>
   </button>
-  <button class="palette" title="Commands" aria-label="Commands" onclick={() => (shell.paletteOpen = true)}>
+  <button title={t("rail.settings")} aria-label={t("rail.settings")} onclick={() => (shell.sheet = "settings")}>
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+    </svg>
+  </button>
+  <button class="palette" title={t("rail.commands")} aria-label={t("rail.commands")} onclick={() => (shell.paletteOpen = true)}>
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M5 7h14M5 12h14M5 17h9" />
     </svg>

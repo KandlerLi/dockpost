@@ -17,6 +17,7 @@
 
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
+  import { lang, t } from "./i18n.svelte";
 
   let { stillpost }: { stillpost: Stillpost } = $props();
 
@@ -74,7 +75,7 @@
       const rendered = await stillpost.mail.message(ref);
       if (reading?.id !== email.id) return;
       message = rendered;
-      if (!rendered) error = "This message is no longer on the server.";
+      if (!rendered) error = t("message.gone");
     } catch (e) {
       error = describe(e);
     }
@@ -127,7 +128,7 @@
     if (!email || !ref || !open) return;
     const target = folders[open.account]?.find((f) => f.role === "archive");
     if (!target) {
-      error = "This account has no Archive folder.";
+      error = t("archive.none");
       return;
     }
     if (email.mailboxes.includes(target.id)) return;
@@ -138,7 +139,7 @@
     void read(emails[index] ?? emails[index - 1] ?? null);
     try {
       await stillpost.mail.update({ ...ref, mailboxes: [...before.filter((m) => m !== from), target.id] });
-      notify("Archived", async () => {
+      notify(t("toast.archived"), async () => {
         await stillpost.mail.update({ ...ref, mailboxes: before });
         await load();
         await read(emails.find((e) => e.id === email.id) ?? null);
@@ -177,15 +178,7 @@
 
   function composed(result: { sent?: boolean; queued?: boolean; discarded?: boolean }) {
     composing = null;
-    notify(
-      result.queued
-        ? "Waiting in the outbox; it goes out when the server is back"
-        : result.sent
-          ? "Sent"
-          : result.discarded
-            ? "Draft discarded"
-            : "Draft saved",
-    );
+    notify(t(result.queued ? "toast.queued" : result.sent ? "toast.sent" : result.discarded ? "toast.discarded" : "toast.saved"));
     void load();
   }
 
@@ -200,16 +193,16 @@
     await load();
   }
 
-  const actions: Record<string, { title: string; key: string; run: () => unknown }> = {
-    compose: { title: "New message", key: "C", run: () => compose() },
-    reply: { title: "Reply", key: "R", run: reply },
-    next: { title: "Next message", key: "J", run: () => step(1) },
-    previous: { title: "Previous message", key: "K", run: () => step(-1) },
-    archive: { title: "Archive message", key: "E", run: archive },
-    undo: { title: "Undo", key: "Z", run: undo },
-    "toggle-read": { title: "Mark as read or unread", key: "U", run: () => toggle("seen") },
-    "toggle-flag": { title: "Flag or unflag message", key: "S", run: () => toggle("flagged") },
-    focus: { title: "Toggle focus mode", key: "F", run: () => (focus = !focus) },
+  const actions: Record<string, { key: string; run: () => unknown }> = {
+    compose: { key: "C", run: () => compose() },
+    reply: { key: "R", run: reply },
+    next: { key: "J", run: () => step(1) },
+    previous: { key: "K", run: () => step(-1) },
+    archive: { key: "E", run: archive },
+    undo: { key: "Z", run: undo },
+    "toggle-read": { key: "U", run: () => toggle("seen") },
+    "toggle-flag": { key: "S", run: () => toggle("flagged") },
+    focus: { key: "F", run: () => (focus = !focus) },
   };
   const keys: Record<string, string> = { ArrowDown: "next", ArrowUp: "previous" };
   for (const [id, action] of Object.entries(actions)) keys[action.key.toLowerCase()] = id;
@@ -228,19 +221,24 @@
 
   onMount(() => {
     void load();
-    const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: a.title, shortcut: a.key }));
-    stillpost.shell.commands(commands).catch((e) => (error = describe(e)));
+    const registerCommands = () => {
+      const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
+      stillpost.shell.commands(commands).catch((e) => (error = describe(e)));
+    };
+    registerCommands();
+    const offLanguage = stillpost.on("language", registerCommands);
     const offSync = stillpost.on("mail.synced", () => void load());
     const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
     return () => {
       offSync();
       offCommand();
+      offLanguage();
     };
   });
 
-  const sender = (email: Email) => email.from[0]?.name || email.from[0]?.email || "(no sender)";
+  const sender = (email: Email) => email.from[0]?.name || email.from[0]?.email || t("noSender");
   const when = (iso: string) =>
-    new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+    new Date(iso).toLocaleString(lang.current, { dateStyle: "short", timeStyle: "short" });
 </script>
 
 <svelte:window {onkeydown} />
@@ -248,47 +246,49 @@
 <div class="panes" class:focus>
   <Folders {stillpost} {accounts} {folders} {open} onopen={openFolder} />
 
-  <section class="list" aria-label="Messages">
+  <section class="list" aria-label={t("list")}>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#each outbox as entry (entry.id)}
       <div class="outbox" class:failed={entry.failed} role="status">
         {#if entry.failed}
-          <span><strong>Not sent:</strong> {entry.subject || "(no subject)"} · {entry.error}</span>
+          <span><strong>{t("outbox.failed")}</strong> {entry.subject || t("noSubject")} · {entry.error}</span>
           <span class="actions">
-            <Button onclick={() => resolve(entry, false)}>Retry</Button>
-            <Button onclick={() => resolve(entry, true)}>Edit</Button>
+            <Button onclick={() => resolve(entry, false)}>{t("outbox.retry")}</Button>
+            <Button onclick={() => resolve(entry, true)}>{t("outbox.edit")}</Button>
           </span>
         {:else}
-          <span><strong>Waiting to send:</strong> {entry.subject || "(no subject)"}</span>
+          <span><strong>{t("outbox.waiting")}</strong> {entry.subject || t("noSubject")}</span>
         {/if}
       </div>
     {/each}
     {#if role() === "drafts"}
-      <ul aria-label="Drafts on this device">
+      <ul aria-label={t("drafts.local")}>
         {#each drafts as draft (draft.id)}
           <li>
             <button onclick={() => compose(draft.message, draft.id)}>
               <span class="row">
-                <span class="from">To {draft.message.to.map((r) => r.name || r.email).join(", ") || "(nobody yet)"}</span>
-                <time>{draft.saved ? "" : "Not on the server yet"}</time>
+                <span class="from">
+                  {t("drafts.to", { names: draft.message.to.map((r) => r.name || r.email).join(", ") || t("drafts.nobody") })}
+                </span>
+                <time>{draft.saved ? "" : t("drafts.notSaved")}</time>
               </span>
-              <span class="subject">{draft.message.subject || "(no subject)"}</span>
+              <span class="subject">{draft.message.subject || t("noSubject")}</span>
               <span class="preview">{draft.message.text}</span>
             </button>
           </li>
         {/each}
       </ul>
     {/if}
-    {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">No messages.</p>{/if}
+    {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">{t("list.empty")}</p>{/if}
     <ul>
       {#each listed as email (email.id)}
         <li id="m-{email.id}" out:slide={{ duration: motion ? 180 : 0 }}>
           <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)}>
             <span class="row">
-              <span class="from">{#if email.flags.flagged}<span class="flag" aria-label="Flagged">⚑</span>{/if}{sender(email)}</span>
+              <span class="from">{#if email.flags.flagged}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{sender(email)}</span>
               <time>{when(email.receivedAt)}</time>
             </span>
-            <span class="subject">{email.subject || "(no subject)"}</span>
+            <span class="subject">{email.subject || t("noSubject")}</span>
             <span class="preview">{email.preview}</span>
           </button>
         </li>
@@ -296,7 +296,7 @@
     </ul>
   </section>
 
-  <article aria-label="Message">
+  <article aria-label={t("message")}>
     {#if composing}
       {#key composing}
         <Compose {stillpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
@@ -304,28 +304,28 @@
     {:else if reading}
       <header>
         <div>
-          <h1>{reading.subject || "(no subject)"}</h1>
+          <h1>{reading.subject || t("noSubject")}</h1>
           <p class="muted">{sender(reading)} · {when(reading.receivedAt)}</p>
         </div>
         <div class="tools">
-          <Button variant="quiet" onclick={reply} title="Reply (R)">Reply</Button>
-          <Button variant="quiet" onclick={archive} title="Archive (E)">Archive</Button>
-          <Button variant="quiet" onclick={() => (focus = !focus)} title="Focus mode (F)">
-            {focus ? "Exit focus" : "Focus"}
+          <Button variant="quiet" onclick={reply} title="{t('message.reply')} (R)">{t("message.reply")}</Button>
+          <Button variant="quiet" onclick={archive} title="{t('message.archive')} (E)">{t("message.archive")}</Button>
+          <Button variant="quiet" onclick={() => (focus = !focus)} title="{t('message.focus')} (F)">
+            {t(focus ? "message.exitFocus" : "message.focus")}
           </Button>
         </div>
       </header>
       {#if message?.remoteBlocked}
         <p class="banner">
-          Remote images are blocked to protect your privacy.
-          <Button onclick={trustSender}>Always load from {reading.from[0]?.email}</Button>
+          {t("message.remoteBlocked")}
+          <Button onclick={trustSender}>{t("message.alwaysLoad", { sender: reading.from[0]?.email ?? "" })}</Button>
         </p>
       {/if}
       {#if message}
-        <iframe src={message.url} title="Message body" sandbox="" referrerpolicy="no-referrer"></iframe>
+        <iframe src={message.url} title={t("message.body")} sandbox="" referrerpolicy="no-referrer"></iframe>
       {/if}
     {:else}
-      <p class="muted empty">Select a message to read it. <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>E</kbd> archives, <kbd>C</kbd> writes a new message.</p>
+      <p class="muted empty">{t("message.select")}</p>
     {/if}
   </article>
 </div>
@@ -334,7 +334,7 @@
   <Toast>
     {toast.text}
     {#snippet action()}
-      {#if toast?.undo}<Button onclick={undo}>Undo</Button>{/if}
+      {#if toast?.undo}<Button onclick={undo}>{t("toast.undo")}</Button>{/if}
     {/snippet}
   </Toast>
 {/if}
@@ -427,12 +427,6 @@
   .flag {
     color: var(--accent);
     margin-right: 4px;
-  }
-  kbd {
-    font: inherit;
-    padding: 0 4px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
   }
   h1 {
     margin: 0 0 4px;

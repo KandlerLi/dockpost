@@ -5,9 +5,11 @@
   import CommandPalette from "./lib/CommandPalette.svelte";
   import { shortcutLabel } from "./lib/commands";
   import { listAddonViews } from "./lib/core";
+  import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
   import Rail from "./lib/Rail.svelte";
+  import SettingsSheet from "./lib/SettingsSheet.svelte";
   import { shell } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
@@ -16,6 +18,10 @@
   listAddonViews()
     .then((views) => (mailView = views.find((v) => v.slot === "mail.view")))
     .catch(() => {});
+
+  $effect(() => {
+    document.documentElement.lang = wanted();
+  });
 
   function onKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -35,8 +41,8 @@
     {:else}
       <div class="empty">
         <div class="mark"><Logo size={56} /></div>
-        <h1>Nothing here yet</h1>
-        <p>Add-ons fill this space. Press <kbd>{shortcut}</kbd> for commands.</p>
+        <h1>{t("empty.title")}</h1>
+        <p>{t("empty.before")} <kbd>{shortcut}</kbd> {t("empty.after")}</p>
       </div>
     {/if}
   </main>
@@ -45,6 +51,7 @@
 <CommandPalette />
 <AccountsSheet />
 <LinkDialog />
+<SettingsSheet />
 
 {#if shell.notice}
   <div class="notice" role="status">{shell.notice}</div>

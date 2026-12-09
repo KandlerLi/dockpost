@@ -5,6 +5,8 @@
 
 import { PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol";
 
+export { type Catalogs, resolveLanguage, translate } from "./i18n";
+
 export interface Account {
   id: string;
   name: string;
@@ -116,9 +118,13 @@ export interface Events {
   "mail.synced": { account: string; error: string | null };
   /** The user ran one of this view's commands from the palette. */
   command: { id: string };
+  /** The user chose another language; already resolved against the add-on's languages. */
+  language: { language: string };
 }
 
 export interface Stillpost {
+  /** The language to show, one of the manifest's `languages`. Changes come as `language` events. */
+  readonly language: string;
   mail: {
     accounts(): Promise<Account[]>;
     mailboxes(account: string): Promise<Mailbox[]>;
@@ -167,7 +173,7 @@ export function connect(win: Window = window): Promise<Stillpost> {
       const port = event.ports[0];
       if (event.source !== win.parent || !isConnect(event.data) || !port) return;
       win.removeEventListener("message", onMessage);
-      const stillpost = client(port, win.document.documentElement);
+      const stillpost = client(port, win.document.documentElement, event.data.language);
       // Keys pressed in the view never reach the shell, so the palette shortcut is passed on.
       win.addEventListener("keydown", (key) => {
         if ((key.ctrlKey || key.metaKey) && key.key.toLowerCase() === "k") {
@@ -185,11 +191,12 @@ export function connect(win: Window = window): Promise<Stillpost> {
 }
 
 /** A client over an already connected port; `root` receives the design tokens. */
-export function client(port: MessagePort, root?: HTMLElement): Stillpost {
+export function client(port: MessagePort, root?: HTMLElement, language = "en"): Stillpost {
   let next = 1;
   const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
   const listeners = new Map<string, Set<(data: unknown) => void>>();
 
+  if (root) root.lang = language;
   port.onmessage = (event: MessageEvent<ShellMessage>) => {
     const message = event.data;
     switch (message.kind) {
@@ -202,6 +209,10 @@ export function client(port: MessagePort, root?: HTMLElement): Stillpost {
         pending.delete(message.id);
         break;
       case "event":
+        if (message.name === "language") {
+          language = (message.data as { language: string }).language;
+          if (root) root.lang = language;
+        }
         listeners.get(message.name)?.forEach((listener) => listener(message.data));
         break;
       case "tokens":
@@ -224,6 +235,9 @@ export function client(port: MessagePort, root?: HTMLElement): Stillpost {
   }
 
   return {
+    get language() {
+      return language;
+    },
     mail: {
       accounts: () => call("mail.accounts"),
       mailboxes: (account) => call("mail.mailboxes", { account }),

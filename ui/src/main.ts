@@ -3,6 +3,7 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import "./lib/tokens.css";
+import { t } from "./lib/i18n.svelte";
 import { notify, registerCommand, shell } from "./lib/shell.svelte";
 import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
 
@@ -11,7 +12,9 @@ applyTheme(loadTheme(localStorage));
 for (const theme of ["system", "light", "dark"] as const satisfies readonly Theme[]) {
   registerCommand({
     id: `theme-${theme}`,
-    title: `Theme: ${theme[0]?.toUpperCase()}${theme.slice(1)}`,
+    get title() {
+      return t("command.theme", { theme: t(`theme.${theme}`) });
+    },
     run: () => {
       saveTheme(localStorage, theme);
       applyTheme(theme);
@@ -21,21 +24,35 @@ for (const theme of ["system", "light", "dark"] as const satisfies readonly Them
 
 registerCommand({
   id: "accounts",
-  title: "Accounts",
+  get title() {
+    return t("command.accounts");
+  },
   run: () => {
     shell.sheet = "accounts";
   },
 });
 
 registerCommand({
+  id: "settings",
+  get title() {
+    return t("command.settings");
+  },
+  run: () => {
+    shell.sheet = "settings";
+  },
+});
+
+registerCommand({
   id: "about",
-  title: "About Stillpost",
+  get title() {
+    return t("command.about");
+  },
   run: async () => {
     try {
       const info = await invoke<{ name: string; version: string }>("core_info");
       notify(`${info.name} ${info.version}`);
     } catch {
-      notify("The core is not reachable outside the Stillpost window");
+      notify(t("core.unreachable"));
     }
   },
 });
