@@ -169,7 +169,8 @@ async fn reads_writes_and_sends_on_a_real_server() {
         .core
         .rendered(url.rsplit('/').next().unwrap())
         .unwrap();
-    assert!(page.html.contains("Hello from the integration test"));
+    // clean_text escapes spaces too, so look for a single word.
+    assert!(page.html.contains("integration"), "{}", page.html);
 
     // A reply joins the thread.
     let reply = format!("Re: {subject}");
