@@ -38,13 +38,14 @@ impl Manifest {
         if (has_view || !manifest.languages.is_empty()) && !english {
             return Err(Error::NoEnglish);
         }
-        if manifest
-            .contributes
-            .account
-            .as_ref()
-            .is_some_and(|a| a.sign_in.is_empty())
-        {
-            return Err(Error::NoSignIn);
+        if let Some(account) = &manifest.contributes.account {
+            if account.sign_in.is_empty() {
+                return Err(Error::NoSignIn);
+            }
+            let by_domain = account.discovery.contains(&Discovery::Domains);
+            if by_domain && (account.domains.is_empty() || account.server.is_none()) {
+                return Err(Error::IncompleteDomains);
+            }
         }
         Ok(manifest)
     }
@@ -63,6 +64,8 @@ pub enum Error {
     NoEnglish,
     #[error("an account contribution must name at least one sign-in flow")]
     NoSignIn,
+    #[error("discovery by domains needs `domains` and the `server` that serves them")]
+    IncompleteDomains,
 }
 
 /// A language tag such as `en`, `de` or `pt-BR` (BCP 47, as `Intl` reads it).
@@ -287,6 +290,24 @@ pub struct AccountEntry {
     #[serde(default)]
     pub discovery: Vec<Discovery>,
     pub sign_in: Vec<SignIn>,
+    /// The address domains `domains` discovery recognises, such as `outlook.com`.
+    #[serde(default)]
+    pub domains: Vec<String>,
+    /// The server that serves the addresses at `domains`.
+    pub server: Option<String>,
+    /// The identity provider for browser sign-in, for servers that do not publish one.
+    pub oauth: Option<OAuthEntry>,
+}
+
+/// A fixed OAuth identity provider and the client registered there for Stillpost.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct OAuthEntry {
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    pub client_id: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -294,6 +315,8 @@ pub struct AccountEntry {
 pub enum Discovery {
     /// A JMAP session at `/.well-known/jmap` on the address's domain or its mail host.
     Jmap,
+    /// The address's domain is one of the entry's `domains`, served at its `server`.
+    Domains,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -366,6 +389,27 @@ settings = "settings.json"
             Err(Error::NoSignIn)
         ));
         assert!(Manifest::parse(&format!("{provider}sign-in = [\"smoke-signal\"]")).is_err());
+    }
+
+    #[test]
+    fn discovery_by_domains_names_the_domains_and_their_server() {
+        let provider = "id = \"org.example.p\"\nversion = \"1.0.0\"\nprovides = [\"mail.store\"]\n\
+                        [contributes.account]\ndiscovery = [\"domains\"]\nsign-in = [\"browser\"]\n";
+
+        let m = Manifest::parse(&format!(
+            "{provider}domains = [\"example.com\"]\nserver = \"https://api.example.com/v1\"\n\
+             [contributes.account.oauth]\nauthorization-endpoint = \"https://id.example.com/auth\"\n\
+             token-endpoint = \"https://id.example.com/token\"\nclient-id = \"stillpost\"\n\
+             scopes = [\"mail\"]"
+        ))
+        .unwrap();
+        let account = m.contributes.account.unwrap();
+        assert_eq!(account.domains, ["example.com"]);
+        assert_eq!(account.oauth.unwrap().client_id, "stillpost");
+        assert!(matches!(
+            Manifest::parse(&format!("{provider}domains = [\"example.com\"]")),
+            Err(Error::IncompleteDomains)
+        ));
     }
 
     #[test]

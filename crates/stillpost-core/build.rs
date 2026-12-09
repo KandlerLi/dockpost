@@ -2,8 +2,8 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Builds the built-in JMAP provider as a WebAssembly component for the core to embed,
-/// and the Graph and misbehaving providers its tests load.
+/// Builds the built-in JMAP and Graph providers as WebAssembly components for the core to
+/// embed, and the misbehaving provider its tests load.
 fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("providers");
     let status = Command::new(env::var("CARGO").unwrap())

@@ -13,6 +13,8 @@ pub struct Service {
     pub provider: String,
     pub server: String,
     pub sign_in: Vec<SignIn>,
+    /// Browser sign-in may need an identity provider from the user: the provider names none.
+    pub ask_identity_provider: bool,
 }
 
 /// An installed provider that accounts can be set up with, and its sign-in flows.
@@ -21,6 +23,7 @@ pub struct Service {
 pub struct AccountProvider {
     pub id: String,
     pub sign_in: Vec<SignIn>,
+    pub ask_identity_provider: bool,
 }
 
 impl<T: Transport> Core<T> {
@@ -29,9 +32,11 @@ impl<T: Transport> Core<T> {
         self.providers
             .iter()
             .filter_map(|p| {
+                let entry = p.account.as_ref()?;
                 Some(AccountProvider {
                     id: p.id.clone(),
-                    sign_in: p.account.as_ref()?.sign_in.clone(),
+                    sign_in: entry.sign_in.clone(),
+                    ask_identity_provider: entry.oauth.is_none(),
                 })
             })
             .collect()
@@ -40,6 +45,10 @@ impl<T: Transport> Core<T> {
     /// The servers the installed providers find for `address`: an email address, whose
     /// domain and its usual mail hosts are tried, or a server's own address.
     pub async fn discover(&self, address: &str) -> Result<Vec<Service>, Error> {
+        let known = self.known_domain(address);
+        if !known.is_empty() {
+            return Ok(known);
+        }
         let jmap: Vec<_> = self
             .providers
             .iter()
@@ -76,10 +85,32 @@ impl<T: Transport> Core<T> {
                         .copied()
                         .filter(|flow| *flow != SignIn::Browser || browser)
                         .collect(),
+                    ask_identity_provider: entry.oauth.is_none(),
                 })
                 .collect());
         }
         Ok(Vec::new())
+    }
+
+    /// The providers that name the address's domain, at the server they name with it.
+    fn known_domain(&self, address: &str) -> Vec<Service> {
+        let Some((_, domain)) = address.trim().rsplit_once('@') else {
+            return Vec::new();
+        };
+        self.providers
+            .iter()
+            .filter_map(|p| Some((p, p.account.as_ref()?)))
+            .filter(|(_, entry)| entry.discovery.contains(&Discovery::Domains))
+            .filter(|(_, entry)| entry.domains.iter().any(|d| d.eq_ignore_ascii_case(domain)))
+            .filter_map(|(provider, entry)| {
+                Some(Service {
+                    provider: provider.id.clone(),
+                    server: entry.server.clone()?,
+                    sign_in: entry.sign_in.clone(),
+                    ask_identity_provider: entry.oauth.is_none(),
+                })
+            })
+            .collect()
     }
 
     /// Whether a JMAP session answers at `url` before sign-in: it asks for credentials, or

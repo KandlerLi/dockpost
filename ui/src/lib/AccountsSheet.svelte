@@ -89,7 +89,7 @@
     const typed = notFound && server.trim();
     const [found] = await discoverAccount(typed ? server : address);
     const [provider] = typed && !found ? await accountProviders() : [];
-    const chosen = found ?? (provider ? { provider: provider.id, server, signIn: provider.signIn } : null);
+    const chosen = found ?? (provider ? { ...provider, provider: provider.id, server } : null);
     notFound = !chosen;
     if (!chosen) return;
     service = chosen;
@@ -232,18 +232,20 @@
         </div>
       {/if}
       {#if method === "browser"}
-        <details>
-          <summary>{t("accounts.idp")}</summary>
-          <p class="muted small">{t("accounts.idpHelp")}</p>
-          <label>
-            {t("accounts.issuer")}
-            <input bind:value={issuer} placeholder="https://id.example.com" autocomplete="off" />
-          </label>
-          <label>
-            {t("accounts.clientId")}
-            <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
-          </label>
-        </details>
+        {#if service.askIdentityProvider}
+          <details>
+            <summary>{t("accounts.idp")}</summary>
+            <p class="muted small">{t("accounts.idpHelp")}</p>
+            <label>
+              {t("accounts.issuer")}
+              <input bind:value={issuer} placeholder="https://id.example.com" autocomplete="off" />
+            </label>
+            <label>
+              {t("accounts.clientId")}
+              <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
+            </label>
+          </details>
+        {/if}
       {:else}
         <label>
           {t("accounts.username")}

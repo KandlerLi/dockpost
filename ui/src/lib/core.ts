@@ -27,6 +27,8 @@ export interface Service {
   provider: string;
   server: string;
   signIn: ("browser" | "password")[];
+  /** Browser sign-in may need an identity provider from the user: the provider names none. */
+  askIdentityProvider: boolean;
 }
 
 /** The servers the installed providers find for an email address or a server address. */
@@ -36,6 +38,7 @@ export const discoverAccount = (address: string) => invoke<Service[]>("discover_
 export interface AccountProvider {
   id: string;
   signIn: Service["signIn"];
+  askIdentityProvider: boolean;
 }
 
 /** The providers to pick from when discovery finds nothing. */

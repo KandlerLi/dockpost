@@ -29,10 +29,34 @@ pub(crate) struct Metadata {
     pub registration_endpoint: Option<Url>,
     pub revocation_endpoint: Option<Url>,
     pub scopes_supported: Option<Vec<String>>,
+    /// The scopes a provider's manifest asks for, instead of the wanted ones.
+    #[serde(skip)]
+    pub requested_scope: Option<String>,
 }
 
 impl Metadata {
+    /// The endpoints and scopes a provider's manifest names for its identity provider.
+    pub fn fixed(oauth: &stillpost_addon::OAuthEntry) -> Result<Self, Error> {
+        let url = |endpoint: &str| {
+            let url =
+                Url::parse(endpoint).map_err(|_| Error::InvalidServer(endpoint.to_owned()))?;
+            ensure_secure(&url)?;
+            Ok::<_, Error>(url)
+        };
+        Ok(Self {
+            authorization_endpoint: url(&oauth.authorization_endpoint)?,
+            token_endpoint: url(&oauth.token_endpoint)?,
+            registration_endpoint: None,
+            revocation_endpoint: None,
+            scopes_supported: None,
+            requested_scope: (!oauth.scopes.is_empty()).then(|| oauth.scopes.join(" ")),
+        })
+    }
+
     pub fn scope(&self) -> Option<String> {
+        if let Some(scope) = &self.requested_scope {
+            return Some(scope.clone());
+        }
         let supported = self.scopes_supported.as_ref()?;
         let scopes: Vec<&str> = WANTED_SCOPES
             .iter()
@@ -378,6 +402,7 @@ mod tests {
             registration_endpoint: None,
             revocation_endpoint: None,
             scopes_supported: scopes.map(|s| s.iter().map(|s| s.to_string()).collect()),
+            requested_scope: None,
         };
 
         assert_eq!(

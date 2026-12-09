@@ -47,6 +47,8 @@ use bindings::stillpost::mail::{database, http};
 
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_JMAP_PROVIDER"));
+const GRAPH_MANIFEST: &str = include_str!("../../stillpost-graph-provider/addon.toml");
+const GRAPH_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_GRAPH_PROVIDER"));
 
 /// The largest response body handed to a component.
 const MAX_RESPONSE: usize = 64 << 20;
@@ -171,11 +173,25 @@ pub(crate) struct Provider<T: Transport> {
 impl<T: Transport> Provider<T> {
     pub(crate) fn jmap() -> Result<Self, Error> {
         static COMPONENT: OnceLock<Result<Component, String>> = OnceLock::new();
-        let component = COMPONENT
-            .get_or_init(|| Component::new(engine(), JMAP_COMPONENT).map_err(|e| e.to_string()))
+        Self::built_in(&COMPONENT, JMAP_MANIFEST, JMAP_COMPONENT)
+    }
+
+    pub(crate) fn graph() -> Result<Self, Error> {
+        static COMPONENT: OnceLock<Result<Component, String>> = OnceLock::new();
+        Self::built_in(&COMPONENT, GRAPH_MANIFEST, GRAPH_COMPONENT)
+    }
+
+    /// Compiles a built-in component once per process.
+    fn built_in(
+        compiled: &OnceLock<Result<Component, String>>,
+        manifest: &str,
+        bytes: &[u8],
+    ) -> Result<Self, Error> {
+        let component = compiled
+            .get_or_init(|| Component::new(engine(), bytes).map_err(|e| e.to_string()))
             .as_ref()
             .map_err(addon)?;
-        Self::load(JMAP_MANIFEST, component, Limits::PROVIDER)
+        Self::load(manifest, component, Limits::PROVIDER)
     }
 
     /// Checks the manifest and links the component against only the host interfaces a

@@ -179,6 +179,23 @@ The core probes without credentials and offers only the flows the server
 supports: the browser when it publishes OAuth metadata. When nothing answers,
 the user enters the server's address and the provider to use.
 
+A provider for a hosted service names its domains, its server and its
+identity provider instead, so the core probes nothing and asks for nothing:
+
+```toml
+[contributes.account]
+discovery = ["domains"]
+domains   = ["outlook.com", "hotmail.com"]
+server    = "https://graph.microsoft.com/v1.0"
+sign-in   = ["browser"]
+
+[contributes.account.oauth]
+authorization-endpoint = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
+token-endpoint         = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
+client-id              = "…"   # the app registered for Stillpost
+scopes                 = ["User.Read", "Mail.ReadWrite", "Mail.Send", "offline_access"]
+```
+
 The core runs the sign-in flow and holds the credentials. Then it calls the
 provider's `account.sign-in` (`wit/mail.wit`), which every provider exports;
 the core adds the credentials to the provider's requests to that origin. The
@@ -331,12 +348,11 @@ Outlook accounts. Both are JSON over HTTPS, so neither needs IMAP or SMTP.
 | Threads | Native `Thread` objects | `conversationId` only |
 | Sending | `Email/set` + `EmailSubmission/set` | `sendMail` or draft + `send` |
 
-**Outlook setup.** The project registers one app in Microsoft Entra ID as
-"personal Microsoft accounts only", public client, redirect
-`http://localhost`, scopes `Mail.ReadWrite`, `Mail.Send`,
-`Calendars.ReadWrite`, `Tasks.ReadWrite`, `offline_access`. Personal accounts
-need no admin consent. EWS is not used; Microsoft is retiring it in Exchange
-Online.
+**Outlook setup.** The project registers one app in Microsoft Entra ID for
+personal Microsoft accounts, as a public client with a loopback redirect;
+[outlook.md](outlook.md) describes the registration. Calendar and tasks
+scopes join with phase 3. Personal accounts need no admin consent. EWS is
+not used; Microsoft is retiring it in Exchange Online.
 
 **How the Graph provider maps mail.** `crates/stillpost-graph-provider`
 serves an account from the API root (`https://graph.microsoft.com/v1.0`):

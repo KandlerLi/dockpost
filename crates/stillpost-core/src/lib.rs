@@ -116,7 +116,7 @@ impl<T: Transport> Core<T> {
         Ok(Self {
             cache: Mutex::new(cache),
             http: Arc::new(http),
-            providers: vec![addons::Provider::jmap()?],
+            providers: vec![addons::Provider::jmap()?, addons::Provider::graph()?],
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
         })
@@ -160,26 +160,18 @@ impl<T: Transport> Core<T> {
         open: impl FnOnce(&Url) -> Result<(), String>,
     ) -> Result<Account, Error> {
         let signed_at = server_url(server)?;
-        let issuer = match oauth.issuer.as_deref().map(str::trim) {
-            Some(issuer) if !issuer.is_empty() => {
-                let url =
-                    Url::parse(issuer).map_err(|_| Error::InvalidServer(issuer.to_owned()))?;
-                ensure_secure(&url)?;
-                url
-            }
-            _ => Url::parse(&signed_at.origin().ascii_serialization())
-                .map_err(|_| Error::InvalidServer(server.to_owned()))?,
-        };
-        let metadata = oauth::discover(&*self.http, &issuer).await?;
         let loopback = oauth::Loopback::bind().await?;
-        let client_id = match oauth.client_id.as_deref().map(str::trim) {
-            Some(id) if !id.is_empty() => id.to_owned(),
-            _ => match &metadata.registration_endpoint {
-                Some(endpoint) => {
-                    oauth::register(&*self.http, endpoint, &loopback.redirect_uri).await?
-                }
-                None => return Err(Error::OAuthUnsupported(issuer.to_string())),
-            },
+        let fixed = self
+            .provider(provider)?
+            .account
+            .as_ref()
+            .and_then(|a| a.oauth.as_ref());
+        let (metadata, client_id) = match fixed {
+            Some(entry) => (oauth::Metadata::fixed(entry)?, entry.client_id.clone()),
+            None => {
+                self.identity_provider(server, &signed_at, oauth, &loopback)
+                    .await?
+            }
         };
 
         let pkce = oauth::pkce()?;
@@ -213,6 +205,38 @@ impl<T: Transport> Core<T> {
             refresh_token: tokens.refresh_token,
         };
         self.sign_in(provider, signed_at, credentials).await
+    }
+
+    /// The identity provider the user named, or the server's own, and a client ID there:
+    /// the one given, or one registered for Stillpost.
+    async fn identity_provider(
+        &self,
+        server: &str,
+        signed_at: &Url,
+        oauth: &OAuthProvider,
+        loopback: &oauth::Loopback,
+    ) -> Result<(oauth::Metadata, String), Error> {
+        let issuer = match oauth.issuer.as_deref().map(str::trim) {
+            Some(issuer) if !issuer.is_empty() => {
+                let url =
+                    Url::parse(issuer).map_err(|_| Error::InvalidServer(issuer.to_owned()))?;
+                ensure_secure(&url)?;
+                url
+            }
+            _ => Url::parse(&signed_at.origin().ascii_serialization())
+                .map_err(|_| Error::InvalidServer(server.to_owned()))?,
+        };
+        let metadata = oauth::discover(&*self.http, &issuer).await?;
+        let client_id = match oauth.client_id.as_deref().map(str::trim) {
+            Some(id) if !id.is_empty() => id.to_owned(),
+            _ => match &metadata.registration_endpoint {
+                Some(endpoint) => {
+                    oauth::register(&*self.http, endpoint, &loopback.redirect_uri).await?
+                }
+                None => return Err(Error::OAuthUnsupported(issuer.to_string())),
+            },
+        };
+        Ok((metadata, client_id))
     }
 
     /// Lets the provider check fresh credentials, then stores the account. Signing in

@@ -360,6 +360,15 @@ const METADATA: &str = r#"{
 
 /// Plays the browser: reads the authorization URL and returns to the loopback redirect.
 fn browser(code: &'static str) -> impl FnOnce(&Url) -> Result<(), String> {
+    browser_for(code, "registered-client", "openid email offline_access")
+}
+
+/// A browser that checks the authorization URL names `client` and asks for `scope`.
+fn browser_for(
+    code: &'static str,
+    client: &'static str,
+    scope: &'static str,
+) -> impl FnOnce(&Url) -> Result<(), String> {
     move |url: &Url| {
         let param = |name: &str| {
             url.query_pairs()
@@ -367,9 +376,9 @@ fn browser(code: &'static str) -> impl FnOnce(&Url) -> Result<(), String> {
                 .map(|(_, v)| v.into_owned())
                 .unwrap()
         };
-        assert_eq!(param("client_id"), "registered-client");
+        assert_eq!(param("client_id"), client);
         assert_eq!(param("code_challenge_method"), "S256");
-        assert_eq!(param("scope"), "openid email offline_access");
+        assert_eq!(param("scope"), scope);
         let redirect = Url::parse(&param("redirect_uri")).unwrap();
         let state = param("state");
         tokio::spawn(async move {
@@ -1409,6 +1418,7 @@ async fn finds_the_server_behind_an_address_at_its_mail_host() {
                 stillpost_addon::SignIn::Browser,
                 stillpost_addon::SignIn::Password
             ],
+            ask_identity_provider: true,
         }]
     );
     assert!(core.http.requests().iter().all(|(_, auth)| auth.is_none()));
@@ -1566,7 +1576,6 @@ async fn a_provider_keeps_its_own_database_and_reaches_no_other() {
     );
 }
 
-const GRAPH_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_GRAPH_PROVIDER"));
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 
 /// A Graph message as `messages/delta` returns it.
@@ -1668,10 +1677,7 @@ fn graph_server() -> FakeServer {
 }
 
 async fn graph_account(server: FakeServer) -> (Core<FakeServer>, Account) {
-    let mut core = core(server);
-    let component = wasmtime::component::Component::new(addons::engine(), GRAPH_PROVIDER).unwrap();
-    let manifest = include_str!("../../stillpost-graph-provider/addon.toml");
-    core.install(addons::Provider::load(manifest, &component, addons::Limits::PROVIDER).unwrap());
+    let core = core(server);
     let account = core
         .add_account("stillpost.graph", GRAPH, "jane", Secret::new(PASSWORD))
         .await
@@ -1894,4 +1900,69 @@ async fn saves_a_draft_on_graph_and_drops_the_one_it_replaces() {
             .any(|(key, _)| key == &format!("POST {GRAPH}/me/messages/AAMkOld/permanentDelete"))
     );
     assert!(graph.body("AAMkGone").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_outlook_address_leads_to_microsoft_sign_in_without_probing() {
+    let core = core(FakeServer::default());
+
+    let found = core.discover("Jane@Hotmail.de").await.unwrap();
+
+    assert_eq!(
+        found,
+        [Service {
+            provider: "stillpost.graph".to_owned(),
+            server: GRAPH.to_owned(),
+            sign_in: vec![stillpost_addon::SignIn::Browser],
+            ask_identity_provider: false,
+        }]
+    );
+    assert!(core.http.requests().is_empty());
+}
+
+#[tokio::test]
+async fn signs_in_to_outlook_with_the_registered_app() {
+    let token = "POST https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+    let server = graph_server().route(
+        token,
+        200,
+        None,
+        r#"{"token_type":"Bearer","scope":"Mail.ReadWrite Mail.Send User.Read","expires_in":3600,"access_token":"EwBo-at","refresh_token":"M.C5-rt"}"#,
+    );
+    let core = core(server);
+    let found = core.discover("jane@outlook.com").await.unwrap();
+    let nothing = OAuthProvider {
+        issuer: None,
+        client_id: None,
+    };
+
+    let account = core
+        .add_account_with_oauth(
+            &found[0].provider,
+            &found[0].server,
+            &nothing,
+            browser_for(
+                "M.C5-code",
+                "05d9f99d-cf94-4861-82d3-bec4e1ad5762",
+                "User.Read Mail.ReadWrite Mail.Send offline_access",
+            ),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(account.name, "jane@example.com");
+    assert!(account.uses("mail.store"));
+    let Credentials::OAuth {
+        token_endpoint,
+        refresh_token,
+        ..
+    } = secrets::load(&account.id).unwrap()
+    else {
+        panic!("expected OAuth credentials");
+    };
+    assert_eq!(token_endpoint, &token[5..]);
+    assert_eq!(refresh_token.unwrap().expose(), "M.C5-rt");
+    let (me, authorization) = core.http.requests().pop().unwrap();
+    assert!(me.starts_with(&format!("GET {GRAPH}/me?")));
+    assert_eq!(authorization.as_deref(), Some("Bearer EwBo-at"));
 }
