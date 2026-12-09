@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Once;
 
 use super::*;
+use stillpost_model::Timestamp;
 
 const PASSWORD: &str = "correct horse battery staple";
 
@@ -619,7 +620,8 @@ async fn first_sync_fetches_mailboxes_and_the_newest_emails() {
         report,
         SyncReport {
             mailboxes: 1,
-            emails: 2
+            emails: 2,
+            events: 0,
         }
     );
     assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Lunch?"));
@@ -675,7 +677,8 @@ async fn later_syncs_apply_only_the_changes() {
         report,
         SyncReport {
             mailboxes: 1,
-            emails: 4
+            emails: 4,
+            events: 0,
         }
     );
     assert_eq!(subject(&core, &id, "e1").as_deref(), Some("Hello again"));
@@ -786,11 +789,13 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
         [
             SyncReport {
                 mailboxes: 0,
-                emails: 1
+                emails: 1,
+                events: 0,
             },
             SyncReport {
                 mailboxes: 0,
-                emails: 1
+                emails: 1,
+                events: 0,
             }
         ]
     );
@@ -2089,4 +2094,169 @@ async fn mail_classic_reads_flags_moves_drafts_and_sends_on_outlook() {
     let moved = core.cache().email(&account.id, "AAMk1").unwrap().unwrap();
     assert_eq!(moved.mailboxes, ["AQMkReceipts"]);
     assert!(moved.flags.seen && moved.flags.flagged);
+}
+
+#[test]
+fn the_calendar_window_spans_365_days_around_the_current_month() {
+    let window = sync::calendar_window("2026-12-09T15:30:00Z".parse().unwrap());
+    let date = |ms| Timestamp::from_millisecond(ms).unwrap().to_string();
+
+    assert_eq!(date(window.start), "2026-10-02T00:00:00Z");
+    assert_eq!(date(window.end), "2027-10-02T00:00:00Z");
+}
+
+/// An account whose calendars the test provider serves from its own database.
+async fn calendar_account() -> (Core<FakeServer>, Account) {
+    let mut core = core(FakeServer::default());
+    let component = wasmtime::component::Component::new(addons::engine(), TEST_PROVIDER).unwrap();
+    let manifest = "id = \"org.example.test\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\", \"calendar.store\"]";
+    core.install(addons::Provider::load(manifest, &component, addons::Limits::PROVIDER).unwrap());
+    let account = Account {
+        id: AccountId("test:calendar".to_owned()),
+        provider: "org.example.test".to_owned(),
+        remote_id: "calendar".to_owned(),
+        name: "jane@example.com".to_owned(),
+        server: "https://calendar.example.com/".to_owned(),
+        contracts: vec![Contract {
+            name: "calendar.store".to_owned(),
+            enabled: true,
+        }],
+    };
+    let basic = Credentials::Basic {
+        username: "jane".to_owned(),
+        password: Secret::new(PASSWORD),
+    };
+    secrets::store(&account.id, &basic).unwrap();
+    core.cache().upsert_account(&account).unwrap();
+    (core, account)
+}
+
+#[tokio::test]
+async fn creates_changes_and_removes_events_and_lists_their_occurrences() {
+    let (core, account) = calendar_account().await;
+    let planner = addon(r#"["calendar:read", "calendar:write"]"#);
+    let call = |method: &'static str, params: serde_json::Value| {
+        let (core, planner) = (&core, &planner);
+        async move { core.addon_call(planner, method, params).await }
+    };
+    let now = Timestamp::now().as_millisecond();
+    let at = |days: i64, hours: i64| {
+        Timestamp::from_millisecond(now + days * 86_400_000 + hours * 3_600_000)
+            .unwrap()
+            .to_string()
+    };
+    let event = |title: &str, day: i64| {
+        serde_json::json!({ "calendar": "personal", "title": title,
+            "start": at(day, 0), "end": at(day, 1), "timeZone": "Europe/Berlin" })
+    };
+    let titles = |events: &serde_json::Value| -> Vec<String> {
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let month = serde_json::json!({ "from": at(0, 0), "to": at(30, 0) });
+
+    call(
+        "calendar.create",
+        serde_json::json!({ "account": account.id.0, "event": event("Dentist", 1) }),
+    )
+    .await
+    .unwrap();
+    let mut standup = event("Standup", 2);
+    standup["recurrence"] = serde_json::json!({ "frequency": "weekly", "count": 3 });
+    let series = call(
+        "calendar.create",
+        serde_json::json!({ "account": account.id.0, "event": standup.clone() }),
+    )
+    .await
+    .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let all = call("calendar.events", month.clone()).await.unwrap();
+
+    assert_eq!(titles(&all), ["Dentist", "Standup", "Standup", "Standup"]);
+    assert_eq!(all[1]["series"], series.as_str());
+    assert_eq!(all[1]["allDay"], false);
+    assert_eq!(all[1]["timeZone"], "Europe/Berlin");
+    let calendars = call("calendar.calendars", serde_json::json!(null))
+        .await
+        .unwrap();
+    assert_eq!(calendars[0]["name"], "Personal");
+    assert_eq!(calendars[0]["isDefault"], true);
+    assert_eq!(calendars[1]["readOnly"], true);
+
+    let second = format!("{series}/1");
+    call(
+        "calendar.remove",
+        serde_json::json!({ "account": account.id.0, "id": second }),
+    )
+    .await
+    .unwrap();
+    standup["title"] = "Daily standup".into();
+    call(
+        "calendar.update",
+        serde_json::json!({ "account": account.id.0,
+        "id": format!("{series}/0"), "event": standup.clone(), "scope": "series" }),
+    )
+    .await
+    .unwrap();
+    let refused = call(
+        "calendar.update",
+        serde_json::json!({ "account": account.id.0,
+        "id": format!("{series}/2"), "event": standup }),
+    )
+    .await;
+
+    assert_eq!(
+        titles(&call("calendar.events", month.clone()).await.unwrap()),
+        ["Dentist", "Daily standup", "Daily standup"]
+    );
+    assert!(matches!(refused, Err(Error::Provider(_))));
+
+    call(
+        "calendar.remove",
+        serde_json::json!({ "account": account.id.0,
+        "id": format!("{series}/0"), "scope": "series" }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        titles(&call("calendar.events", month).await.unwrap()),
+        ["Dentist"]
+    );
+}
+
+#[tokio::test]
+async fn calendars_need_their_permissions_and_a_sane_range() {
+    let (core, account) = calendar_account().await;
+    core.sync_account(&account.id).await.unwrap();
+    let reader = addon(r#"["calendar:read"]"#);
+    let year = serde_json::json!({ "from": "2026-01-01T00:00:00Z", "to": "2027-01-01T00:00:00Z" });
+
+    let mail_only = core
+        .addon_call(
+            &addon(r#"["mail:read"]"#),
+            "calendar.calendars",
+            serde_json::json!(null),
+        )
+        .await;
+    let read_only = core
+        .addon_call(
+            &reader,
+            "calendar.remove",
+            serde_json::json!({ "account": account.id.0, "id": "e1" }),
+        )
+        .await;
+    let too_long = core.addon_call(&reader, "calendar.events", year).await;
+
+    assert!(matches!(mail_only, Err(Error::NotPermitted(_))));
+    assert!(matches!(read_only, Err(Error::NotPermitted(_))));
+    assert!(matches!(too_long, Err(Error::InvalidParams(_))));
+    assert_eq!(core.cache().calendars(&account.id).unwrap().len(), 2);
 }

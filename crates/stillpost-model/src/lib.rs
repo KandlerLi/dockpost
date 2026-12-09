@@ -1,4 +1,4 @@
-//! The provider-neutral mail model.
+//! The provider-neutral model of mail and calendars.
 //!
 //! Every provider (JMAP, Microsoft Graph, …) maps its objects to these types, so
 //! modules such as the mail view never see provider differences. Each object
@@ -7,6 +7,7 @@
 //! JMAP (`state`) and Graph (delta links) track it that way.
 
 pub use jiff::Timestamp;
+pub use jiff::tz::TimeZone;
 
 /// The core's own ID for an account, stable across sign-ins.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -112,4 +113,42 @@ pub struct Attachment {
     pub size: u64,
     /// Referenced from the HTML body (`cid:`) rather than listed as a file.
     pub inline: bool,
+}
+
+/// A calendar of an account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Calendar {
+    pub account: AccountId,
+    pub remote_id: String,
+    pub name: String,
+    /// A CSS colour such as `#3555e0`, if the server has one.
+    pub color: Option<String>,
+    pub is_default: bool,
+    pub read_only: bool,
+}
+
+/// When an event takes place; `end` is not included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventTime {
+    AllDay { start: Date, end: Date },
+    Timed { start: Timestamp, end: Timestamp },
+}
+
+pub use jiff::civil::Date;
+
+/// One occurrence, as providers expand them within the sync window (ADR 5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    pub account: AccountId,
+    pub remote_id: String,
+    pub calendar: String,
+    /// The series this occurrence belongs to.
+    pub series: Option<String>,
+    pub title: String,
+    pub location: String,
+    pub description: String,
+    pub time: EventTime,
+    /// The IANA time zone it was planned in, such as `Europe/Berlin`.
+    pub time_zone: Option<String>,
+    pub busy: bool,
 }

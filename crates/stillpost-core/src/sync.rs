@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use stillpost_model::{Account, AccountId};
+use stillpost_model::{Account, AccountId, TimeZone, Timestamp};
 
-use crate::addons::{Changes, Instance, States};
+use crate::addons::{Changes, Instance, States, calendar};
 use crate::http::{HttpRequest, Method, Transport};
 use crate::{Core, Error};
 
@@ -18,23 +18,97 @@ const RETRY_MAX: Duration = Duration::from_secs(300);
 
 const MAILBOX: &str = "Mailbox";
 const EMAIL: &str = "Email";
+const CALENDAR_EVENT: &str = "CalendarEvent";
+
+const DAY_MS: i64 = 86_400_000;
 
 /// How many objects a sync created, updated or removed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SyncReport {
     pub mailboxes: usize,
     pub emails: usize,
+    pub events: usize,
+}
+
+/// The occurrences calendars sync (ADR 5): from 60 days before the current month starts
+/// to 305 days after, 365 days in all.
+pub(crate) fn calendar_window(now: Timestamp) -> calendar::Window {
+    let month = now
+        .to_zoned_datetime(TimeZone::UTC)
+        .date()
+        .first_of_month()
+        .to_zoned_datetime(TimeZone::UTC)
+        .map_or(now.as_millisecond(), |z| z.timestamp().as_millisecond());
+    calendar::Window {
+        start: month - 60 * DAY_MS,
+        end: month + 305 * DAY_MS,
+    }
 }
 
 impl<T: Transport> Core<T> {
-    /// Brings the cached mailboxes and emails of an account up to date.
+    /// Brings the cached mail and calendars of an account up to date, as far as it uses them.
     pub async fn sync_account(&self, id: &AccountId) -> Result<SyncReport, Error> {
-        // Local changes first, so the server's answer already includes them.
-        self.flush(id).await?;
         let account = self.account(id)?;
+        let calendars = account.uses("calendar.store");
+        let mut report = if account.uses("mail.store") || !calendars {
+            self.sync_mail(&account).await?
+        } else {
+            SyncReport::default()
+        };
+        if calendars {
+            report.events = self.sync_calendars(&account).await?;
+        }
+        Ok(report)
+    }
+
+    /// Brings the cached calendars and the events within the window up to date.
+    pub(crate) async fn sync_calendars(&self, account: &Account) -> Result<usize, Error> {
+        let id = &account.id;
         let mut provider = self
             .provider(&account.provider)?
-            .start(self.http.clone(), &account)
+            .start_calendar(self.http.clone(), account)
+            .await?;
+        let window = calendar_window(Timestamp::now());
+        let mut changed = 0;
+        for _ in 0..MAX_ROUNDS {
+            let state = self.cache().sync_state(id, CALENDAR_EVENT)?;
+            let changes = provider.sync(state.as_deref(), window).await?;
+            let calendars: Vec<_> = changes
+                .calendars
+                .into_iter()
+                .map(|c| c.into_model(id))
+                .collect();
+            let events = changes
+                .events
+                .into_iter()
+                .map(|e| e.into_model(id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut cache = self.cache();
+            cache.replace_calendars(id, &calendars)?;
+            if changes.events_reset {
+                cache.remove_all_events(id)?;
+            }
+            cache.remove_events(id, &changes.removed_events)?;
+            cache.upsert_events(&events)?;
+            match &changes.state {
+                Some(state) => cache.set_sync_state(id, CALENDAR_EVENT, state)?,
+                None => cache.remove_sync_state(id, CALENDAR_EVENT)?,
+            }
+            changed += events.len() + changes.removed_events.len();
+            if !changes.more {
+                break;
+            }
+        }
+        Ok(changed)
+    }
+
+    async fn sync_mail(&self, account: &Account) -> Result<SyncReport, Error> {
+        let id = &account.id;
+        // Local changes first, so the server's answer already includes them.
+        self.flush(id).await?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), account)
             .await?;
         let mut report = SyncReport::default();
         for _ in 0..MAX_ROUNDS {
@@ -47,7 +121,7 @@ impl<T: Transport> Core<T> {
             };
             let changes = provider.sync(&states).await?;
             let more = changes.more;
-            self.apply(&account, changes, &mut report)?;
+            self.apply(account, changes, &mut report)?;
             if !more {
                 break;
             }
@@ -139,6 +213,11 @@ impl<T: Transport> Core<T> {
         on_synced(self.sync_account(id).await?);
 
         let account = self.account(id)?;
+        // Only mail has push so far; calendars are polled.
+        if !account.uses("mail.store") {
+            tokio::time::sleep(POLL_INTERVAL).await;
+            return Ok(());
+        }
         let mut provider = self
             .provider(&account.provider)?
             .start(self.http.clone(), &account)

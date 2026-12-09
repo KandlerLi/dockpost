@@ -9,7 +9,10 @@ use std::time::Duration;
 
 use stillpost_addon::Manifest;
 use stillpost_cache::AddonDatabase;
-use stillpost_model::{Account, AccountId, Address, Email, Flags, Mailbox, Role, Timestamp};
+use stillpost_model::{
+    Account, AccountId, Address, Calendar, Date, Email, Event, EventTime, Flags, Mailbox, Role,
+    Timestamp,
+};
 use url::{Origin, Url};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, ResourceLimiter, Store};
@@ -41,9 +44,24 @@ mod account_bindings {
     });
 }
 
+/// Calendar providers, built on the same imports.
+mod calendar_bindings {
+    wasmtime::component::bindgen!({
+        world: "calendar-provider",
+        path: "../../wit",
+        imports: { default: async },
+        exports: { default: async },
+        with: {
+            "stillpost:mail/http": super::bindings::stillpost::mail::http,
+            "stillpost:mail/database": super::bindings::stillpost::mail::database,
+        },
+    });
+}
+
 pub(crate) use account_bindings::exports::stillpost::mail::account;
 pub(crate) use bindings::exports::stillpost::mail::store;
 use bindings::stillpost::mail::{database, http};
+pub(crate) use calendar_bindings::exports::stillpost::mail::calendar_store as calendar;
 
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_JMAP_PROVIDER"));
@@ -165,6 +183,8 @@ pub(crate) struct Provider<T: Transport> {
     signs_in: account_bindings::AccountProviderPre<HostState<T>>,
     /// Only for providers of `mail.store`.
     mail: Option<bindings::ProviderPre<HostState<T>>>,
+    /// Only for providers of `calendar.store`.
+    calendar: Option<calendar_bindings::CalendarProviderPre<HostState<T>>>,
     data: Arc<Mutex<AddonData>>,
     hosts: Vec<String>,
     limits: Limits,
@@ -207,11 +227,16 @@ impl<T: Transport> Provider<T> {
         http::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         database::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         let pre = linker.instantiate_pre(component).map_err(addon)?;
-        let serves_mail = manifest.provides.iter().any(|c| c.as_str() == "mail.store");
+        let serves = |contract: &str| manifest.provides.iter().any(|c| c.as_str() == contract);
+        let serves_mail = serves("mail.store");
         Ok(Self {
             id: manifest.id.as_str().to_owned(),
             account: manifest.contributes.account.clone(),
             signs_in: account_bindings::AccountProviderPre::new(pre.clone()).map_err(addon)?,
+            calendar: serves("calendar.store")
+                .then(|| calendar_bindings::CalendarProviderPre::new(pre.clone()))
+                .transpose()
+                .map_err(addon)?,
             mail: serves_mail
                 .then(|| bindings::ProviderPre::new(pre))
                 .transpose()
@@ -293,11 +318,7 @@ impl<T: Transport> Provider<T> {
             .mail
             .as_ref()
             .ok_or_else(|| Error::Addon(format!("{} serves no mail", self.id)))?;
-        let credentials = credentials(&*http, &account.id, false).await?;
-        let origin = Url::parse(&account.server)
-            .map_err(|_| Error::InvalidServer(account.server.clone()))?
-            .origin();
-        let mut store = self.store(http, account.id.clone(), credentials, origin)?;
+        let mut store = self.account_store(http, account).await?;
         let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
         Ok(Instance {
             store,
@@ -307,6 +328,171 @@ impl<T: Transport> Provider<T> {
                 remote_id: account.remote_id.clone(),
                 server: account.server.clone(),
             },
+        })
+    }
+
+    /// A fresh calendar instance serving `account`.
+    pub(crate) async fn start_calendar(
+        &self,
+        http: Arc<T>,
+        account: &Account,
+    ) -> Result<CalendarInstance<T>, Error> {
+        let pre = self
+            .calendar
+            .as_ref()
+            .ok_or_else(|| Error::Addon(format!("{} serves no calendars", self.id)))?;
+        let mut store = self.account_store(http, account).await?;
+        let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
+        Ok(CalendarInstance {
+            store,
+            bindings,
+            limits: self.limits,
+            account: calendar::Account {
+                remote_id: account.remote_id.clone(),
+                server: account.server.clone(),
+            },
+        })
+    }
+
+    /// A store holding the account's current credentials, reaching only its origin.
+    async fn account_store(
+        &self,
+        http: Arc<T>,
+        account: &Account,
+    ) -> Result<Store<HostState<T>>, Error> {
+        let credentials = credentials(&*http, &account.id, false).await?;
+        let origin = Url::parse(&account.server)
+            .map_err(|_| Error::InvalidServer(account.server.clone()))?
+            .origin();
+        self.store(http, account.id.clone(), credentials, origin)
+    }
+}
+
+/// One running calendar provider instance for one account.
+pub(crate) struct CalendarInstance<T: Transport> {
+    store: Store<HostState<T>>,
+    bindings: calendar_bindings::CalendarProvider,
+    account: calendar::Account,
+    limits: Limits,
+}
+
+impl<T: Transport> CalendarInstance<T> {
+    pub(crate) async fn sync(
+        &mut self,
+        state: Option<&str>,
+        window: calendar::Window,
+    ) -> Result<calendar::Changes, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let call = calendars.call_sync(&mut self.store, &self.account, state, window);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn create(&mut self, details: &calendar::Details) -> Result<String, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let call = calendars.call_create(&mut self.store, &self.account, details);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn update(
+        &mut self,
+        event: &str,
+        details: &calendar::Details,
+        scope: calendar::Scope,
+    ) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let call = calendars.call_update(&mut self.store, &self.account, event, details, scope);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn remove(
+        &mut self,
+        event: &str,
+        scope: calendar::Scope,
+    ) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let call = calendars.call_remove(&mut self.store, &self.account, event, scope);
+        Ok(within(self.limits, call).await??)
+    }
+}
+
+impl From<calendar::Error> for Error {
+    fn from(error: calendar::Error) -> Self {
+        match error {
+            calendar::Error::Unauthorized => Error::Unauthorized,
+            calendar::Error::NotPermitted(reason) => Error::NotPermitted(reason),
+            calendar::Error::Unreachable(reason) => Error::Unreachable(reason),
+            calendar::Error::Failed(reason) => Error::Provider(reason),
+        }
+    }
+}
+
+impl calendar::Calendar {
+    pub(crate) fn into_model(self, account: &AccountId) -> Calendar {
+        Calendar {
+            account: account.clone(),
+            remote_id: self.id,
+            name: self.name,
+            color: self.color,
+            is_default: self.is_default,
+            read_only: self.read_only,
+        }
+    }
+}
+
+impl calendar::Time {
+    pub(crate) fn into_model(self) -> Result<EventTime, String> {
+        Ok(match self {
+            calendar::Time::AllDay(days) => {
+                let date = |text: &str| text.parse::<Date>().map_err(|_| text.to_owned());
+                EventTime::AllDay {
+                    start: date(&days.start)?,
+                    end: date(&days.end)?,
+                }
+            }
+            calendar::Time::Timed(span) => {
+                let instant = |ms| Timestamp::from_millisecond(ms).map_err(|_| ms.to_string());
+                EventTime::Timed {
+                    start: instant(span.start)?,
+                    end: instant(span.end)?,
+                }
+            }
+        })
+    }
+
+    pub(crate) fn from_model(time: EventTime) -> Self {
+        match time {
+            EventTime::AllDay { start, end } => calendar::Time::AllDay(calendar::Days {
+                start: start.to_string(),
+                end: end.to_string(),
+            }),
+            EventTime::Timed { start, end } => calendar::Time::Timed(calendar::Span {
+                start: start.as_millisecond(),
+                end: end.as_millisecond(),
+            }),
+        }
+    }
+}
+
+impl calendar::Event {
+    pub(crate) fn into_model(self, account: &AccountId) -> Result<Event, Error> {
+        let time = self.time.into_model().map_err(|bad| {
+            Error::Provider(format!("event {} has an invalid time: {bad}", self.id))
+        })?;
+        Ok(Event {
+            account: account.clone(),
+            remote_id: self.id,
+            calendar: self.calendar,
+            series: self.series,
+            title: self.title,
+            location: self.location,
+            description: self.description,
+            time,
+            time_zone: self.time_zone,
+            busy: self.busy,
         })
     }
 }

@@ -520,3 +520,70 @@ fn a_lost_key_starts_an_empty_cache() {
     assert!(cache.accounts().unwrap().is_empty());
     assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
 }
+
+fn calendar(id: &str) -> Calendar {
+    Calendar {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        name: id.to_owned(),
+        color: None,
+        is_default: id == "personal",
+        read_only: false,
+    }
+}
+
+fn event(id: &str, calendar: &str, time: EventTime) -> Event {
+    Event {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        calendar: calendar.to_owned(),
+        series: None,
+        title: id.to_owned(),
+        location: String::new(),
+        description: String::new(),
+        time,
+        time_zone: None,
+        busy: true,
+    }
+}
+
+#[test]
+fn keeps_all_day_events_by_date_and_drops_the_events_of_a_removed_calendar() {
+    let mut cache = cache_with_account();
+    let day = |text: &str| text.parse::<Date>().unwrap();
+    let at = |text: &str| text.parse::<Timestamp>().unwrap();
+    let holiday = EventTime::AllDay {
+        start: day("2026-12-24"),
+        end: day("2026-12-27"),
+    };
+    let meeting = EventTime::Timed {
+        start: at("2026-12-23T09:00:00Z"),
+        end: at("2026-12-23T10:00:00Z"),
+    };
+    cache
+        .replace_calendars(&account_id(), &[calendar("personal"), calendar("work")])
+        .unwrap();
+    cache
+        .upsert_events(&[
+            event("holiday", "personal", holiday),
+            event("meeting", "work", meeting),
+        ])
+        .unwrap();
+
+    let christmas = cache
+        .events_between(
+            &account_id(),
+            at("2026-12-26T00:00:00+01:00"),
+            at("2026-12-27T00:00:00+01:00"),
+        )
+        .unwrap();
+    cache
+        .replace_calendars(&account_id(), &[calendar("personal")])
+        .unwrap();
+
+    assert_eq!(christmas.len(), 1);
+    assert_eq!(christmas[0].time, holiday);
+    assert_eq!(cache.calendars(&account_id()).unwrap().len(), 1);
+    assert_eq!(cache.event(&account_id(), "meeting").unwrap(), None);
+    assert!(cache.event(&account_id(), "holiday").unwrap().is_some());
+}

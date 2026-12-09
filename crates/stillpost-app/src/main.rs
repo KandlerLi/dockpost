@@ -53,10 +53,12 @@ struct SyncEvent {
     error: Option<ErrorInfo>,
 }
 
-/// Syncs the account's mail in the background, if the user uses its mail.
-fn watch_mail(app: &AppHandle, account: &Account) {
-    if account.uses("mail.store") {
+/// Syncs the account in the background while the user uses its mail or calendars.
+fn watch_account(app: &AppHandle, account: &Account) {
+    if account.uses("mail.store") || account.uses("calendar.store") {
         watch(app, account.id.clone());
+    } else {
+        app.state::<Watchers>().stop(&account.id);
     }
 }
 
@@ -177,7 +179,7 @@ async fn add_account(
     let account = core
         .add_account(&provider, &server, &username, Secret::new(password))
         .await?;
-    watch_mail(&app, &account);
+    watch_account(&app, &account);
     Ok(account.into())
 }
 
@@ -200,28 +202,23 @@ async fn add_account_oauth(
     let account = core
         .add_account_with_oauth(&provider, &server, &oauth, open)
         .await?;
-    watch_mail(&app, &account);
+    watch_account(&app, &account);
     Ok(account.into())
 }
 
-/// Switches one of an account's contracts on or off; mail sync follows `mail.store`.
+/// Switches one of an account's contracts on or off; syncing follows mail and calendars.
 #[tauri::command]
 fn set_contract(
     app: AppHandle,
     core: State<'_, AppCore>,
-    watchers: State<'_, Watchers>,
     id: String,
     contract: String,
     enabled: bool,
 ) -> Result<(), ErrorInfo> {
     let id = AccountId(id);
     core.set_contract(&id, &contract, enabled)?;
-    if contract == "mail.store" {
-        if enabled {
-            watch(&app, id);
-        } else {
-            watchers.stop(&id);
-        }
+    if let Some(account) = core.accounts()?.into_iter().find(|a| a.id == id) {
+        watch_account(&app, &account);
     }
     Ok(())
 }
@@ -326,7 +323,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(messages::Links::default());
     app.manage(addons::Addons::built_in()?);
     for account in &accounts {
-        watch_mail(app.handle(), account);
+        watch_account(app.handle(), account);
     }
     Ok(())
 }

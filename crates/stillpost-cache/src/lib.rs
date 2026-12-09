@@ -10,13 +10,57 @@ use std::path::Path;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use stillpost_model::{
-    Account, AccountId, Address, Attachment, Contract, Email, Flags, Mailbox, Role, Thread,
-    Timestamp,
+    Account, AccountId, Address, Attachment, Calendar, Contract, Date, Email, Event, EventTime,
+    Flags, Mailbox, Role, Thread, TimeZone, Timestamp,
 };
 
 pub use addon_db::{AddonDatabase, Rows, Value};
 
 /// The schema, one migration per entry; never edit an entry once released.
+const EVENT_COLUMNS: &str = "account, remote_id, calendar, series, title, location, description,
+    all_day, start_ms, end_ms, time_zone, busy";
+
+fn event_row(row: &rusqlite::Row) -> rusqlite::Result<Event> {
+    let instant = |index: usize| -> rusqlite::Result<Timestamp> {
+        let ms: i64 = row.get(index)?;
+        Timestamp::from_millisecond(ms).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(
+                index,
+                rusqlite::types::Type::Integer,
+                e.into(),
+            )
+        })
+    };
+    let (start, end) = (instant(8)?, instant(9)?);
+    let date = |t: Timestamp| t.to_zoned_datetime(TimeZone::UTC).date();
+    let all_day: bool = row.get(7)?;
+    Ok(Event {
+        account: AccountId(row.get(0)?),
+        remote_id: row.get(1)?,
+        calendar: row.get(2)?,
+        series: row.get(3)?,
+        title: row.get(4)?,
+        location: row.get(5)?,
+        description: row.get(6)?,
+        time: if all_day {
+            EventTime::AllDay {
+                start: date(start),
+                end: date(end),
+            }
+        } else {
+            EventTime::Timed { start, end }
+        },
+        time_zone: row.get(10)?,
+        busy: row.get(11)?,
+    })
+}
+
+/// A date as the instant its day starts in UTC, as the event table keeps all-day events.
+fn midnight(date: Date) -> i64 {
+    date.to_zoned_datetime(TimeZone::UTC)
+        .map_or(0, |z| z.timestamp().as_millisecond())
+}
+
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_mail.sql"),
     include_str!("../migrations/0002_account_server.sql"),
@@ -24,6 +68,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_addon_storage.sql"),
     include_str!("../migrations/0005_outbox.sql"),
     include_str!("../migrations/0006_account_contracts.sql"),
+    include_str!("../migrations/0007_calendar.sql"),
 ];
 
 /// A message being written. `message` is the core's JSON; the cache does not read it.
@@ -459,6 +504,146 @@ impl Cache {
             "DELETE FROM mailbox WHERE account = ?1 AND remote_id = ?2",
             ids,
         )
+    }
+
+    /// Makes `calendars` the account's complete set, dropping the events of any other.
+    pub fn replace_calendars(
+        &mut self,
+        account: &AccountId,
+        calendars: &[Calendar],
+    ) -> Result<(), Error> {
+        let gone: Vec<String> = self
+            .calendars(account)?
+            .into_iter()
+            .map(|c| c.remote_id)
+            .filter(|cached| !calendars.iter().any(|c| &c.remote_id == cached))
+            .collect();
+        let tx = self.conn.transaction()?;
+        for id in &gone {
+            tx.execute(
+                "DELETE FROM calendar WHERE account = ?1 AND remote_id = ?2",
+                params![account.0, id],
+            )?;
+            tx.execute(
+                "DELETE FROM event WHERE account = ?1 AND calendar = ?2",
+                params![account.0, id],
+            )?;
+        }
+        for c in calendars {
+            tx.execute(
+                "INSERT INTO calendar (account, remote_id, name, color, is_default, read_only)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (account, remote_id) DO UPDATE SET
+                    name = excluded.name, color = excluded.color,
+                    is_default = excluded.is_default, read_only = excluded.read_only",
+                params![
+                    account.0,
+                    c.remote_id,
+                    c.name,
+                    c.color,
+                    c.is_default,
+                    c.read_only
+                ],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn calendars(&self, account: &AccountId) -> Result<Vec<Calendar>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT remote_id, name, color, is_default, read_only FROM calendar
+             WHERE account = ?1 ORDER BY is_default DESC, name",
+        )?;
+        let rows = statement.query_map([&account.0], |row| {
+            Ok(Calendar {
+                account: account.clone(),
+                remote_id: row.get(0)?,
+                name: row.get(1)?,
+                color: row.get(2)?,
+                is_default: row.get(3)?,
+                read_only: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn upsert_events(&mut self, events: &[Event]) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for e in events {
+            let (all_day, start, end) = match e.time {
+                EventTime::AllDay { start, end } => (true, midnight(start), midnight(end)),
+                EventTime::Timed { start, end } => {
+                    (false, start.as_millisecond(), end.as_millisecond())
+                }
+            };
+            tx.execute(
+                "INSERT OR REPLACE INTO event (account, remote_id, calendar, series, title,
+                    location, description, all_day, start_ms, end_ms, time_zone, busy)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    e.account.0,
+                    e.remote_id,
+                    e.calendar,
+                    e.series,
+                    e.title,
+                    e.location,
+                    e.description,
+                    all_day,
+                    start,
+                    end,
+                    e.time_zone,
+                    e.busy
+                ],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn remove_events(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {
+        self.remove(
+            account,
+            "DELETE FROM event WHERE account = ?1 AND remote_id = ?2",
+            ids,
+        )
+    }
+
+    /// Removes every cached event of an account, before a full resync.
+    pub fn remove_all_events(&self, account: &AccountId) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM event WHERE account = ?1", [&account.0])?;
+        Ok(())
+    }
+
+    pub fn event(&self, account: &AccountId, id: &str) -> Result<Option<Event>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {EVENT_COLUMNS} FROM event WHERE account = ?1 AND remote_id = ?2"),
+                params![account.0, id],
+                event_row,
+            )
+            .optional()?)
+    }
+
+    /// The events of an account that overlap `from` to `to`, earliest first. All-day
+    /// events count from midnight UTC with a day's margin: the view places them by date.
+    pub fn events_between(
+        &self,
+        account: &AccountId,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> Result<Vec<Event>, Error> {
+        const DAY: i64 = 86_400_000;
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {EVENT_COLUMNS} FROM event WHERE account = ?1
+               AND start_ms < ?3 + all_day * {DAY} AND end_ms > ?2 - all_day * {DAY}
+             ORDER BY start_ms, remote_id"
+        ))?;
+        let rows = statement.query_map(
+            params![account.0, from.as_millisecond(), to.as_millisecond()],
+            event_row,
+        )?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn upsert_emails(&mut self, emails: &[Email]) -> Result<(), Error> {

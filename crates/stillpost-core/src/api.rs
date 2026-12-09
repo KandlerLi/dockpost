@@ -161,6 +161,9 @@ impl<T: Transport> Core<T> {
                 self.cache().allow_remote_content(&id, &sender)?;
                 Ok(Value::Null)
             }
+            calendar if calendar.starts_with("calendar.") => {
+                self.calendar_call(method, params).await
+            }
             _ => Err(Error::UnknownMethod(method.to_owned())),
         }
     }
@@ -244,6 +247,10 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.discardDraft"
         | "mail.editSend" => Some(Permission::MailWrite),
         "mail.send" | "mail.retrySend" => Some(Permission::MailSend),
+        "calendar.calendars" | "calendar.events" => Some(Permission::CalendarRead),
+        "calendar.create" | "calendar.update" | "calendar.remove" => {
+            Some(Permission::CalendarWrite)
+        }
         "storage.get" | "storage.set" => None,
         _ => return Err(Error::UnknownMethod(method.to_owned())),
     })

@@ -120,6 +120,66 @@ export interface QueuedMessage {
   failed: boolean;
 }
 
+export interface Calendar {
+  account: string;
+  id: string;
+  name: string;
+  /** A CSS colour such as `#3555e0`, if the server has one. */
+  color: string | null;
+  /** Where new events go unless the user picks another calendar. */
+  isDefault: boolean;
+  readOnly: boolean;
+}
+
+/**
+ * One occurrence: a single event or one instance of a series. Timed events have instants
+ * (RFC 3339, UTC); all-day events have dates (`2026-12-24`). `end` is not included.
+ */
+export interface CalendarEvent {
+  account: string;
+  id: string;
+  calendar: string;
+  /** The series this occurrence belongs to. */
+  series: string | null;
+  title: string;
+  location: string;
+  description: string;
+  allDay: boolean;
+  start: string;
+  end: string;
+  /** The IANA time zone it was planned in, such as `Europe/Berlin`. */
+  timeZone: string | null;
+  busy: boolean;
+}
+
+export interface Recurrence {
+  frequency: "daily" | "weekly" | "monthly" | "yearly";
+  /** Every n days, weeks, months or years; 1 if left out. */
+  interval?: number;
+  /** The last date it may fall on, such as `2027-06-30`. */
+  until?: string;
+  count?: number;
+}
+
+/** An event to create, or what an existing one becomes. Times as in CalendarEvent. */
+export interface EventDetails {
+  calendar: string;
+  title: string;
+  location?: string;
+  description?: string;
+  allDay?: boolean;
+  start: string;
+  end: string;
+  timeZone?: string;
+  /** True if left out. */
+  busy?: boolean;
+  /** Only when creating, or changing a whole series. */
+  recurrence?: Recurrence;
+}
+
+/** Whether a change applies to one occurrence or to its whole series. */
+export type Scope = "occurrence" | "series";
+
 /** An entry in the shell's command palette; `shortcut` is only shown, the view handles it. */
 export interface Command {
   id: string;
@@ -165,6 +225,17 @@ export interface Stillpost {
     retrySend(params: { account: string; id: number }): Promise<void>;
     /** Turns a refused message back into a draft. Needs `mail:write`. */
     editSend(params: { account: string; id: number }): Promise<void>;
+  };
+  /** Calendars of every account that uses them; events within about a year around today. */
+  calendar: {
+    /** Needs `calendar:read`. */
+    calendars(): Promise<Calendar[]>;
+    /** The occurrences overlapping `from` to `to` (RFC 3339, at most 62 days). Needs `calendar:read`. */
+    events(range: { from: string; to: string }): Promise<CalendarEvent[]>;
+    /** Needs `calendar:write`, as do update and remove. */
+    create(params: { account: string; event: EventDetails }): Promise<{ id: string }>;
+    update(params: { account: string; id: string; event: EventDetails; scope?: Scope }): Promise<void>;
+    remove(params: { account: string; id: string; scope?: Scope }): Promise<void>;
   };
   /** Settings of this add-on's own, kept by the core; no other add-on sees them. */
   storage: {
@@ -266,6 +337,13 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
       outbox: (account) => call("mail.outbox", { account }),
       retrySend: (params) => call("mail.retrySend", params),
       editSend: (params) => call("mail.editSend", params),
+    },
+    calendar: {
+      calendars: () => call("calendar.calendars"),
+      events: (range) => call("calendar.events", range),
+      create: (params) => call("calendar.create", params),
+      update: (params) => call("calendar.update", params),
+      remove: (params) => call("calendar.remove", params),
     },
     storage: {
       get: (key) => call("storage.get", { key }),

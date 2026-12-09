@@ -233,6 +233,133 @@ interface store {
     is-change: func(account: account, event: string, data: string) -> bool;
 }
 
+/// Implemented by calendar providers. They serve occurrences, expanded by the server, within
+/// a window the core names (ADR 5): views never see recurrence rules.
+interface calendar-store {
+    record account {
+        remote-id: string,
+        server: string,
+    }
+
+    record calendar {
+        id: string,
+        name: string,
+        /// A CSS colour such as `#3555e0`, if the server has one.
+        color: option<string>,
+        /// Where new events go unless the user picks another calendar.
+        is-default: bool,
+        read-only: bool,
+    }
+
+    /// Dates, ISO 8601 such as `2026-12-24`: from `start` up to, not including, `end`.
+    record days {
+        start: string,
+        end: string,
+    }
+
+    /// Milliseconds since the Unix epoch, `end` not included.
+    record span {
+        start: s64,
+        end: s64,
+    }
+
+    variant time {
+        all-day(days),
+        timed(span),
+    }
+
+    /// One occurrence: a single event, or one instance of a series.
+    record event {
+        id: string,
+        calendar: string,
+        /// The series this occurrence belongs to.
+        series: option<string>,
+        title: string,
+        location: string,
+        description: string,
+        time: time,
+        /// The IANA time zone it was planned in, such as `Europe/Berlin`.
+        time-zone: option<string>,
+        /// Whether it blocks the time for free/busy lookups.
+        busy: bool,
+    }
+
+    record window {
+        start: s64,
+        end: s64,
+    }
+
+    record changes {
+        /// The complete set of calendars: the core drops every other cached one.
+        calendars: list<calendar>,
+        /// The core drops every cached event before applying `events`.
+        events-reset: bool,
+        events: list<event>,
+        removed-events: list<string>,
+        /// The provider's own sync state, stored by the core; `none` starts over.
+        state: option<string>,
+        /// More changes are waiting: the core calls `sync` again with `state`.
+        more: bool,
+    }
+
+    enum frequency {
+        daily,
+        weekly,
+        monthly,
+        yearly,
+    }
+
+    record recurrence {
+        frequency: frequency,
+        /// Every `interval` days, weeks, months or years; at least 1.
+        interval: u32,
+        /// The last date it may fall on, ISO 8601.
+        until: option<string>,
+        count: option<u32>,
+    }
+
+    record details {
+        calendar: string,
+        title: string,
+        location: string,
+        description: string,
+        time: time,
+        time-zone: option<string>,
+        busy: bool,
+        /// Only when creating, or changing a whole series.
+        recurrence: option<recurrence>,
+    }
+
+    enum scope {
+        occurrence,
+        series,
+    }
+
+    variant error {
+        /// The server rejected the account's credentials.
+        unauthorized,
+        /// The provider tried to reach a URL it may not.
+        not-permitted(string),
+        /// The server could not be reached or failed; the same call may succeed later.
+        unreachable(string),
+        /// The server refused the call; repeating it will not help.
+        failed(string),
+    }
+
+    /// One round of changes within `window` since `state`. A state from another window
+    /// starts over.
+    sync: func(account: account, state: option<string>, window: window) -> result<changes, error>;
+
+    /// Creates an event and returns its ID.
+    create: func(account: account, event: details) -> result<string, error>;
+
+    /// Changes one occurrence, or the whole series it belongs to.
+    update: func(account: account, event: string, details: details, scope: scope) -> result<_, error>;
+
+    /// Removes one occurrence, or the whole series. A missing event is not an error.
+    remove: func(account: account, event: string, scope: scope) -> result<_, error>;
+}
+
 /// A provider add-on: it signs accounts in and serves the contracts they offer.
 world account-provider {
     import http;
@@ -244,4 +371,16 @@ world account-provider {
 world provider {
     include account-provider;
     export store;
+}
+
+/// A provider add-on that serves calendars.
+world calendar-provider {
+    include account-provider;
+    export calendar-store;
+}
+
+/// A provider add-on that serves mail and calendars.
+world mail-and-calendar-provider {
+    include provider;
+    export calendar-store;
 }

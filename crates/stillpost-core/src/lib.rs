@@ -7,6 +7,7 @@
 
 mod addons;
 mod api;
+mod calendar;
 mod discovery;
 mod error_info;
 mod http;

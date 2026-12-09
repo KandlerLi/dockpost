@@ -373,8 +373,10 @@ to, so modules never see provider differences:
 
 - `Account`, `Mailbox` (folder or label, with a role such as inbox, sent,
   archive), `Thread`, `Email`, `Attachment`
-- `Calendar`, `Event` (iCalendar semantics: time zones, recurrence,
-  exceptions)
+- `Calendar`, `Event`: one event per occurrence, expanded by the server
+  within a year-long window around today, with the ID of its series
+  ([ADR 5](decisions/0005-calendar-events-sync-as-occurrences-in-a-window.md));
+  providers serve them through `calendar-store` in `wit/mail.wit`
 - `TaskList`, `Task`
 - Every object carries its provider ID and a sync state, so changes map back
   to the right backend.
