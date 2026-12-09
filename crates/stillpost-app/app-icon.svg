@@ -1,11 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- The tile keeps the usual margin of desktop icon grids, so it sits level with others in docks. -->
-  <g transform="translate(104 104) scale(0.796875)">
-    <rect width="1024" height="1024" rx="228" fill="#3555E0"/>
-    <g transform="translate(152 152) scale(15)">
-      <rect x="13" y="8" width="29" height="21" rx="6" fill="#FAFAF9" opacity=".45"/>
-      <rect x="6" y="17" width="30" height="22" rx="6" fill="#FAFAF9"/>
-      <path d="M10.5 22q10.5 8 21 0" fill="none" stroke="#3555E0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
+  <defs>
+    <!-- Cut-outs instead of fills, so the mark reads on any dock or panel colour. -->
+    <mask id="front" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
+      <rect x="6" y="17" width="30" height="22" rx="6" fill="#fff"/>
+      <path d="M10.5 22q10.5 8 21 0" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/>
+    </mask>
+    <mask id="back" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
+      <rect width="48" height="48" fill="#fff"/>
+      <rect x="6" y="17" width="30" height="22" rx="6" fill="#000"/>
+    </mask>
+  </defs>
+  <g transform="translate(-62 -50) scale(23.9)">
+    <rect x="13" y="8" width="29" height="21" rx="6" fill="#3555E0" opacity=".45" mask="url(#back)"/>
+    <rect x="6" y="17" width="30" height="22" rx="6" fill="#3555E0" mask="url(#front)"/>
   </g>
 </svg>
