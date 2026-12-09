@@ -142,6 +142,7 @@ fn addon(error: impl std::fmt::Display) -> Error {
 pub(crate) struct Provider<T: Transport> {
     /// The add-on ID accounts it serves are stored under.
     pub(crate) id: String,
+    pub(crate) account: Option<stillpost_addon::AccountEntry>,
     pre: bindings::ProviderPre<HostState<T>>,
     hosts: Vec<String>,
     limits: Limits,
@@ -180,6 +181,7 @@ impl<T: Transport> Provider<T> {
             .map_err(addon)?;
         Ok(Self {
             id: manifest.id.as_str().to_owned(),
+            account: manifest.contributes.account.clone(),
             pre,
             limits,
             hosts: manifest

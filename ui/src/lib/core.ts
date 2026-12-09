@@ -22,6 +22,16 @@ export interface MailboxView {
 
 export const listAccounts = () => invoke<AccountView[]>("list_accounts");
 
+/** A server a provider can serve for an address, and the ways to sign in to it. */
+export interface Service {
+  provider: string;
+  server: string;
+  signIn: ("browser" | "password")[];
+}
+
+/** The servers the installed providers find for an email address or a server address. */
+export const discoverAccount = (address: string) => invoke<Service[]>("discover_account", { address });
+
 export const addJmapAccount = (server: string, username: string, password: string) =>
   invoke<AccountView>("add_jmap_account", { server, username, password });
 

@@ -72,5 +72,11 @@
   "error.open-failed": "The link could not be opened ({detail})",
   "contract.mail.store": "Mail",
   "contract.calendar.store": "Calendar",
-  "contract.contacts.store": "Contacts"
+  "contract.contacts.store": "Contacts",
+  "accounts.address": "Email address",
+  "accounts.continue": "Continue",
+  "accounts.searching": "Looking for your mail server…",
+  "accounts.notFound": "No mail server answered for this address. Enter your mail server's address, as your provider names it.",
+  "accounts.found": "Mail server: {host}",
+  "accounts.change": "Change"
 }

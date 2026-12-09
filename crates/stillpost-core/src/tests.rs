@@ -1359,3 +1359,81 @@ async fn hands_no_oversized_response_to_a_provider() {
         "{error}"
     );
 }
+
+#[tokio::test]
+async fn finds_the_server_behind_an_address_at_its_mail_host() {
+    let core = core(
+        FakeServer::default()
+            .route(
+                "GET https://mail.example.org/.well-known/jmap",
+                307,
+                Some("/jmap/session"),
+                "",
+            )
+            .route("GET https://mail.example.org/jmap/session", 401, None, "")
+            .route(
+                "GET https://mail.example.org/.well-known/oauth-authorization-server",
+                200,
+                None,
+                METADATA,
+            ),
+    );
+
+    let found = core.discover(" jane@example.org ").await.unwrap();
+
+    assert_eq!(
+        found,
+        [Service {
+            provider: "stillpost.jmap".to_owned(),
+            server: "https://mail.example.org/.well-known/jmap".to_owned(),
+            sign_in: vec![
+                stillpost_addon::SignIn::Browser,
+                stillpost_addon::SignIn::Password
+            ],
+        }]
+    );
+    assert!(core.http.requests().iter().all(|(_, auth)| auth.is_none()));
+}
+
+#[tokio::test]
+async fn finds_nothing_behind_a_web_site_or_a_redirect_elsewhere() {
+    let core = core(
+        FakeServer::default()
+            .route(
+                "GET https://example.org/.well-known/jmap",
+                200,
+                None,
+                "<html>Welcome</html>",
+            )
+            .route(
+                "GET https://mail.example.org/.well-known/jmap",
+                302,
+                Some("https://login.example.net/"),
+                "",
+            ),
+    );
+
+    assert!(core.discover("jane@example.org").await.unwrap().is_empty());
+    assert!(
+        core.http
+            .requests()
+            .iter()
+            .all(|(url, _)| !url.contains("example.net"))
+    );
+    let found = core.discover("sync.example.com").await.unwrap();
+    assert!(found.is_empty());
+    assert!(matches!(
+        core.discover("http://mail.example.org").await,
+        Err(Error::InsecureServer(_))
+    ));
+}
+
+#[tokio::test]
+async fn offers_a_password_sign_in_when_the_server_has_no_oauth() {
+    let core = core(server("sync.example.com"));
+
+    let found = core.discover("sync.example.com").await.unwrap();
+
+    assert_eq!(found[0].server, "https://sync.example.com/.well-known/jmap");
+    assert_eq!(found[0].sign_in, [stillpost_addon::SignIn::Password]);
+}

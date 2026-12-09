@@ -6,6 +6,7 @@
   "permissions": [
     "allow-core-info",
     "allow-list-accounts",
+    "allow-discover-account",
     "allow-add-jmap-account",
     "allow-add-jmap-account-oauth",
     "allow-remove-account",

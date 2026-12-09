@@ -93,10 +93,18 @@ async fn reads_writes_and_sends_on_a_real_server() {
         ReqwestTransport::new().unwrap(),
     )
     .unwrap();
+    let found = core.discover(SERVER).await.expect("discovery");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .sign_in
+            .contains(&stillpost_addon::SignIn::Password)
+    );
     let account = core
-        .add_jmap_account(SERVER, USER, Secret::new(password))
+        .add_jmap_account(&found[0].server, USER, Secret::new(password))
         .await
         .expect("sign-in");
+    assert!(account.contracts.iter().any(|c| c.name == "mail.store"));
     let view = Manifest::parse(
         "id = \"org.example.test\"\nversion = \"0.1.0\"\n\
          permissions = [\"mail:read\", \"mail:write\", \"mail:send\"]",

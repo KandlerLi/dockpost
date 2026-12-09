@@ -4,7 +4,7 @@
 use std::fmt;
 
 use semver::{Version, VersionReq};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +38,14 @@ impl Manifest {
         if (has_view || !manifest.languages.is_empty()) && !english {
             return Err(Error::NoEnglish);
         }
+        if manifest
+            .contributes
+            .account
+            .as_ref()
+            .is_some_and(|a| a.sign_in.is_empty())
+        {
+            return Err(Error::NoSignIn);
+        }
         Ok(manifest)
     }
 
@@ -53,6 +61,8 @@ pub enum Error {
     Toml(#[from] toml::de::Error),
     #[error("an add-on with a view must list English (\"en\") in its languages")]
     NoEnglish,
+    #[error("an account contribution must name at least one sign-in flow")]
+    NoSignIn,
 }
 
 /// A language tag such as `en`, `de` or `pt-BR` (BCP 47, as `Intl` reads it).
@@ -262,9 +272,37 @@ impl Host {
 #[serde(deny_unknown_fields)]
 pub struct Contributes {
     pub rail: Option<RailEntry>,
+    /// How its accounts are set up; only providers contribute one.
+    pub account: Option<AccountEntry>,
     #[serde(default)]
     pub commands: Vec<String>,
     pub settings: Option<String>,
+}
+
+/// Where the core looks for a provider's server behind an address, and the sign-in flows
+/// it may run for it. The core asks for the fields each flow needs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct AccountEntry {
+    #[serde(default)]
+    pub discovery: Vec<Discovery>,
+    pub sign_in: Vec<SignIn>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Discovery {
+    /// A JMAP session at `/.well-known/jmap` on the address's domain or its mail host.
+    Jmap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignIn {
+    /// OAuth in the system browser.
+    Browser,
+    /// A username and an (app) password.
+    Password,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -312,6 +350,22 @@ settings = "settings.json"
         );
         assert!(m.network.is_empty());
         assert_eq!(m.contributes.rail.unwrap().title, "Inbox Zero");
+    }
+
+    #[test]
+    fn a_provider_says_how_its_accounts_are_set_up() {
+        let provider = "id = \"org.example.p\"\nversion = \"1.0.0\"\nprovides = [\"mail.store\"]\n\
+                        [contributes.account]\ndiscovery = [\"jmap\"]\n";
+
+        let m = Manifest::parse(&format!("{provider}sign-in = [\"password\"]")).unwrap();
+        let account = m.contributes.account.unwrap();
+        assert_eq!(account.discovery, [Discovery::Jmap]);
+        assert_eq!(account.sign_in, [SignIn::Password]);
+        assert!(matches!(
+            Manifest::parse(&format!("{provider}sign-in = []")),
+            Err(Error::NoSignIn)
+        ));
+        assert!(Manifest::parse(&format!("{provider}sign-in = [\"smoke-signal\"]")).is_err());
     }
 
     #[test]

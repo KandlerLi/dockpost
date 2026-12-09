@@ -2,8 +2,10 @@
   import {
     type AccountView,
     type MailboxView,
+    type Service,
     addJmapAccount,
     addJmapAccountOAuth,
+    discoverAccount,
     errorMessage,
     hostOf,
     listAccounts,
@@ -18,6 +20,11 @@
   let mailboxes: Record<string, MailboxView[] | string> = $state({});
   let confirming: string | null = $state(null);
 
+  let address = $state("");
+  /** The server found for the address; null until then. */
+  let service: Service | null = $state(null);
+  /** Nothing was found for the address, so the form asks for the server. */
+  let notFound = $state(false);
   let method: "browser" | "password" = $state("browser");
   let server = $state("");
   let issuer = $state("");
@@ -60,24 +67,49 @@
     }
   }
 
-  async function add(event: SubmitEvent) {
+  async function submit(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
     error = null;
     try {
-      const account =
-        method === "browser"
-          ? await addJmapAccountOAuth(server, issuer, clientId)
-          : await addJmapAccount(server, username, password);
-      accounts = [...accounts.filter((a) => a.id !== account.id), account];
-      server = username = password = issuer = clientId = "";
-      void showMailboxes(account.id);
+      if (service) await signIn(service);
+      else await find();
     } catch (e) {
       error = errorMessage(e);
     } finally {
       password = "";
       busy = false;
     }
+  }
+
+  /** Looks for the address's server; a server typed by hand is tried even if it hides. */
+  async function find() {
+    const typed = notFound && server.trim();
+    const [found] = await discoverAccount(typed ? server : address);
+    const chosen = found ?? (typed ? { provider: "", server, signIn: ["browser", "password"] } : null);
+    notFound = !chosen;
+    if (!chosen) return;
+    service = chosen;
+    method = chosen.signIn[0] ?? "password";
+    if (address.includes("@")) username = address.trim();
+  }
+
+  async function signIn(service: Service) {
+    const account =
+      method === "browser"
+        ? await addJmapAccountOAuth(service.server, issuer, clientId)
+        : await addJmapAccount(service.server, username, password);
+    accounts = [...accounts.filter((a) => a.id !== account.id), account];
+    address = "";
+    startOver();
+    void showMailboxes(account.id);
+  }
+
+  function startOver() {
+    service = null;
+    notFound = false;
+    error = null;
+    server = username = password = issuer = clientId = "";
   }
 
   async function remove(id: string) {
@@ -141,46 +173,70 @@
     <p class="muted">{t("accounts.none")}</p>
   {/if}
 
-  <form onsubmit={add}>
+  <form onsubmit={submit}>
     <h3>{t("accounts.add")}</h3>
-    <label>
-      {t("accounts.server")}
-      <input bind:value={server} placeholder="mail.example.com" required autocomplete="url" />
-    </label>
-    <div class="methods" role="radiogroup" aria-label={t("accounts.method")}>
-      <label class="method"><input type="radio" bind:group={method} value="browser" /> {t("accounts.browser")}</label>
-      <label class="method"><input type="radio" bind:group={method} value="password" /> {t("accounts.appPassword")}</label>
-    </div>
-    {#if method === "browser"}
-      <details>
-        <summary>{t("accounts.idp")}</summary>
-        <p class="muted small">{t("accounts.idpHelp")}</p>
+    {#if !service}
+      <label>
+        {t("accounts.address")}
+        <input bind:value={address} placeholder="jane@example.com" required autocomplete="email" />
+      </label>
+      {#if notFound}
+        <p class="muted small">{t("accounts.notFound")}</p>
         <label>
-          {t("accounts.issuer")}
-          <input bind:value={issuer} placeholder="https://id.example.com" autocomplete="off" />
+          {t("accounts.server")}
+          <input bind:value={server} placeholder="mail.example.com" autocomplete="url" />
         </label>
-        <label>
-          {t("accounts.clientId")}
-          <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
-        </label>
-      </details>
+      {/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <button class="primary" disabled={busy}>
+        {busy ? t("accounts.searching") : t("accounts.continue")}
+      </button>
     {:else}
-      <label>
-        {t("accounts.username")}
-        <input bind:value={username} placeholder="jane@example.com" required autocomplete="username" />
-      </label>
-      <label>
-        {t("accounts.appPassword")}
-        <input bind:value={password} type="password" required autocomplete="current-password" />
-      </label>
+      <p class="found">
+        {t("accounts.found", { host: hostOf(service.server) })}
+        <button type="button" class="ghost" onclick={startOver}>{t("accounts.change")}</button>
+      </p>
+      {#if service.signIn.length > 1}
+        <div class="methods" role="radiogroup" aria-label={t("accounts.method")}>
+          {#each service.signIn as flow (flow)}
+            <label class="method">
+              <input type="radio" bind:group={method} value={flow} />
+              {t(flow === "browser" ? "accounts.browser" : "accounts.appPassword")}
+            </label>
+          {/each}
+        </div>
+      {/if}
+      {#if method === "browser"}
+        <details>
+          <summary>{t("accounts.idp")}</summary>
+          <p class="muted small">{t("accounts.idpHelp")}</p>
+          <label>
+            {t("accounts.issuer")}
+            <input bind:value={issuer} placeholder="https://id.example.com" autocomplete="off" />
+          </label>
+          <label>
+            {t("accounts.clientId")}
+            <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
+          </label>
+        </details>
+      {:else}
+        <label>
+          {t("accounts.username")}
+          <input bind:value={username} placeholder="jane@example.com" required autocomplete="username" />
+        </label>
+        <label>
+          {t("accounts.appPassword")}
+          <input bind:value={password} type="password" required autocomplete="current-password" />
+        </label>
+      {/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <button class="primary" disabled={busy}>
+        {#if busy}{t(method === "browser" ? "accounts.waiting" : "accounts.signingIn")}{:else}{t("accounts.submit")}{/if}
+      </button>
+      <p class="muted small">
+        {t(method === "browser" ? "accounts.browserHelp" : "accounts.passwordHelp")}
+      </p>
     {/if}
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="primary" disabled={busy}>
-      {#if busy}{t(method === "browser" ? "accounts.waiting" : "accounts.signingIn")}{:else}{t("accounts.submit")}{/if}
-    </button>
-    <p class="muted small">
-      {t(method === "browser" ? "accounts.browserHelp" : "accounts.passwordHelp")}
-    </p>
   </form>
 </dialog>
 
@@ -290,6 +346,13 @@
   .small {
     margin: 0;
     font-size: 12px;
+  }
+  .found {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    font-size: 13px;
   }
   .methods {
     display: flex;

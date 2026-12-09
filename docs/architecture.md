@@ -166,6 +166,22 @@ An account is a sign-in served by a provider add-on
 - Add-ons for services other than mail sign in the same way and appear in the
   same account list.
 
+How it works today: a provider contributes `[contributes.account]` with its
+`discovery` methods and `sign-in` flows:
+
+```toml
+[contributes.account]
+discovery = ["jmap"]                # look for /.well-known/jmap on the domain, mail. and jmap.
+sign-in   = ["browser", "password"] # OAuth in the system browser, or an (app) password
+```
+
+The core probes without credentials and offers only the flows the server
+supports: the browser when it publishes OAuth metadata. When nothing answers,
+the user enters the server's address. Accounts record the provider's add-on
+ID and the contracts they offer; JMAP reads these from the account's
+capabilities. Sign-in itself still runs in the core for the built-in JMAP
+provider, and the user cannot yet switch contracts off (#15).
+
 ### Manifest
 
 Every add-on declares itself in `addon.toml`; `crates/stillpost-addon` parses

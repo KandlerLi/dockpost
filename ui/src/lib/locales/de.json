@@ -72,5 +72,11 @@
   "error.open-failed": "Der Link ließ sich nicht öffnen ({detail})",
   "contract.mail.store": "Mail",
   "contract.calendar.store": "Kalender",
-  "contract.contacts.store": "Kontakte"
+  "contract.contacts.store": "Kontakte",
+  "accounts.address": "E-Mail-Adresse",
+  "accounts.continue": "Weiter",
+  "accounts.searching": "Suche deinen Mailserver…",
+  "accounts.notFound": "Für diese Adresse hat kein Mailserver geantwortet. Gib die Adresse deines Mailservers ein, wie dein Anbieter sie nennt.",
+  "accounts.found": "Mailserver: {host}",
+  "accounts.change": "Ändern"
 }

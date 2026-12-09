@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use stillpost_cache::Cache;
-use stillpost_core::{Core, ErrorInfo, OAuthProvider, ReqwestTransport, Secret, render};
+use stillpost_core::{Core, ErrorInfo, OAuthProvider, ReqwestTransport, Secret, Service, render};
 use stillpost_model::{Account, AccountId, Mailbox};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
@@ -126,6 +126,15 @@ fn core_info() -> CoreInfo {
 fn list_accounts(core: State<'_, AppCore>) -> Result<Vec<AccountView>, ErrorInfo> {
     let accounts = core.accounts()?;
     Ok(accounts.into_iter().map(AccountView::from).collect())
+}
+
+/// The servers the installed providers find for an email address or a server address.
+#[tauri::command]
+async fn discover_account(
+    core: State<'_, AppCore>,
+    address: String,
+) -> Result<Vec<Service>, ErrorInfo> {
+    Ok(core.discover(&address).await?)
 }
 
 #[tauri::command]
@@ -280,6 +289,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             core_info,
             list_accounts,
+            discover_account,
             add_jmap_account,
             add_jmap_account_oauth,
             remove_account,
