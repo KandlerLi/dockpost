@@ -1,0 +1,10 @@
+id          = "stillpost.calendar"
+version     = "0.1.0"
+provides    = ["calendar.view"]
+requires    = ["calendar.store ^0.1"]
+permissions = ["calendar:read", "calendar:write"]
+languages   = ["en", "de"]
+
+[contributes.rail]
+icon  = "calendar.svg"
+title = "Calendar"

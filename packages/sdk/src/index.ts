@@ -190,6 +190,8 @@ export interface Command {
 export interface Events {
   /** An account finished a sync; `error` is null when it succeeded. */
   "mail.synced": { account: string; error: ErrorInfo | null };
+  /** An account's calendars finished a sync; `error` is null when it succeeded. */
+  "calendar.synced": { account: string; error: ErrorInfo | null };
   /** The user ran one of this view's commands from the palette. */
   command: { id: string };
   /** The user chose another language; already resolved against the add-on's languages. */

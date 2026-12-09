@@ -45,7 +45,10 @@
         const commands = viewCommands(params);
         unregisterCommands(prefix);
         for (const { id, title, shortcut } of commands) {
-          const run = () => send({ kind: "event", name: "command", data: { id } });
+          const run = () => {
+            shell.active = view.id;
+            send({ kind: "event", name: "command", data: { id } });
+          };
           registerCommand({ id: prefix + id, title, shortcut, run });
         }
         return null;
@@ -65,8 +68,10 @@
     theme.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     scheme.addEventListener("change", sendTokens);
-    const unsubscribe = view.permissions.includes("mail:read")
-      ? onSyncEvents((data) => send({ kind: "event", name: "mail.synced", data }))
+    // ponytail: every sync is announced to both kinds of view; split once reports say which changed.
+    const synced = ["mail", "calendar"].filter((kind) => view.permissions.includes(`${kind}:read`));
+    const unsubscribe = synced.length
+      ? onSyncEvents((data) => synced.forEach((kind) => send({ kind: "event", name: `${kind}.synced`, data })))
       : () => {};
 
     disconnect = () => {

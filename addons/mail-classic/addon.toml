@@ -4,3 +4,7 @@ provides    = ["mail.view"]
 requires    = ["mail.store ^0.1"]
 permissions = ["mail:read", "mail:write", "mail:send"]
 languages   = ["en", "de"]
+
+[contributes.rail]
+icon  = "mail.svg"
+title = "Mail"

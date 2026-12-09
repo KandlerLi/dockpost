@@ -37,6 +37,7 @@ The design, add-on model, security model and roadmap are in
 | `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
 | `packages/components` | `@stillpost/components`, Svelte components for add-on views, styled by the design tokens |
 | `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, keyboard shortcuts (J/K, E, Z, U, S, F) |
+| `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
 
 The remaining core services and the first add-ons follow in phase 1.
 

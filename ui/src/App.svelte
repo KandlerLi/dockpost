@@ -10,13 +10,28 @@
   import Logo from "./lib/Logo.svelte";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
-  import { shell } from "./lib/shell.svelte";
+  import { registerCommand, shell } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
-  let mailView: AddonView | undefined = $state();
+  let views: AddonView[] = $state([]);
   listAddonViews()
-    .then((views) => (mailView = views.find((v) => v.slot === "mail.view")))
+    .then((all) => {
+      views = all.filter((v) => v.slot?.endsWith(".view"));
+      shell.rail = views.map(({ id, title }) => ({ id, title }));
+      shell.active = (views.find((v) => v.slot === "mail.view") ?? views[0])?.id ?? null;
+      for (const view of views) {
+        registerCommand({
+          id: `open-${view.id}`,
+          get title() {
+            return t("command.open", { title: view.title });
+          },
+          run: () => {
+            shell.active = view.id;
+          },
+        });
+      }
+    })
     .catch(() => {});
 
   $effect(() => {
@@ -36,15 +51,15 @@
 <div class="shell">
   <Rail />
   <main data-dock="main">
-    {#if mailView}
-      <AddonFrame view={mailView} />
+    {#each views as view (view.id)}
+      <div class="view" hidden={shell.active !== view.id}><AddonFrame {view} /></div>
     {:else}
       <div class="empty">
         <div class="mark"><Logo size={56} /></div>
         <h1>{t("empty.title")}</h1>
         <p>{t("empty.before")} <kbd>{shortcut}</kbd> {t("empty.after")}</p>
       </div>
-    {/if}
+    {/each}
   </main>
 </div>
 
@@ -67,6 +82,11 @@
     min-width: 0;
     display: grid;
     place-items: center;
+  }
+  .view {
+    align-self: stretch;
+    justify-self: stretch;
+    min-height: 0;
   }
   .empty {
     text-align: center;

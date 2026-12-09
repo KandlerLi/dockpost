@@ -78,5 +78,6 @@
   "accounts.found": "Mailserver: {host}",
   "accounts.change": "Ändern",
   "error.nothing-offered": "Dieses Konto bietet nichts an, was Stillpost nutzen kann",
-  "error.unknown-provider": "Das Add-on {provider}, das dieses Konto bedient, ist nicht installiert"
+  "error.unknown-provider": "Das Add-on {provider}, das dieses Konto bedient, ist nicht installiert",
+  "command.open": "{title} öffnen"
 }

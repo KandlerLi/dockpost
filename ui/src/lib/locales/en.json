@@ -78,5 +78,6 @@
   "accounts.found": "Mail server: {host}",
   "accounts.change": "Change",
   "error.nothing-offered": "This account offers nothing Stillpost can use",
-  "error.unknown-provider": "The add-on {provider} that serves this account is not installed"
+  "error.unknown-provider": "The add-on {provider} that serves this account is not installed",
+  "command.open": "Open {title}"
 }
