@@ -73,6 +73,9 @@ npm run tauri dev       # the app with live reload for the shell
 The app embeds the add-ons when it is compiled, so after changing one, restart
 `npm run tauri dev`.
 
+On Linux, `scripts/linux-dev-icon.sh` gives the development build its icon in
+the dock; installed packages bring their own desktop entry.
+
 Checks, as CI runs them:
 
 ```sh
