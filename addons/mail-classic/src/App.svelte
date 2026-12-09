@@ -15,6 +15,7 @@
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
 
+  import { hue, initials } from "./addresses";
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
   import { errorMessage, lang, t } from "./i18n.svelte";
@@ -283,12 +284,18 @@
       {#each listed as email (email.id)}
         <li id="m-{email.id}" out:slide={{ duration: motion ? 180 : 0 }}>
           <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)}>
-            <span class="row">
-              <span class="from">{#if email.flags.flagged}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{sender(email)}</span>
-              <time>{when(email.receivedAt)}</time>
+            <span class="avatar" style:--hue={hue(email.from[0]?.email ?? "")} aria-hidden="true">{initials(email.from[0])}</span>
+            <span class="text">
+              <span class="row">
+                <span class="from">{#if email.flags.flagged}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{sender(email)}</span>
+                <span class="meta">
+                  {#if !email.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
+                  <time>{when(email.receivedAt)}</time>
+                </span>
+              </span>
+              <span class="subject">{email.subject || t("noSubject")}</span>
+              <span class="preview">{email.preview}</span>
             </span>
-            <span class="subject">{email.subject || t("noSubject")}</span>
-            <span class="preview">{email.preview}</span>
           </button>
         </li>
       {/each}
@@ -369,10 +376,40 @@
     cursor: pointer;
   }
   .list li button {
-    flex-direction: column;
-    gap: 2px;
+    gap: 10px;
     padding: 10px 14px;
     border-bottom: 1px solid var(--line);
+  }
+  .avatar {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    background: hsl(var(--hue) 45% 46%);
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
   }
   li button:hover {
     background: var(--hover);
@@ -397,8 +434,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .list button:not(.unread) .subject {
+    color: var(--muted);
+  }
   .unread .from,
   .unread .subject {
+    font-weight: 700;
+  }
+  .unread time {
+    color: var(--accent);
     font-weight: 600;
   }
   time,

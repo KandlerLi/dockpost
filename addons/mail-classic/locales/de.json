@@ -86,5 +86,6 @@
   "error.network": "Netzwerkfehler ({detail})",
   "error.unexpected-response": "Der Server hat unerwartet geantwortet ({detail})",
   "error.unknown-account": "Dieses Konto gibt es nicht mehr",
-  "error.cache": "Der lokale Mail-Zwischenspeicher hat einen Fehler gemeldet ({detail})"
+  "error.cache": "Der lokale Mail-Zwischenspeicher hat einen Fehler gemeldet ({detail})",
+  "list.unread": "Ungelesen"
 }
