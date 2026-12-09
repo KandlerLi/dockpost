@@ -78,6 +78,7 @@
           onmousemove={() => (selected = i)}
         >
           {command.title}
+          {#if command.shortcut}<kbd>{command.shortcut}</kbd>{/if}
         </li>
       {:else}
         <li class="none">No matching command</li>
@@ -123,9 +124,16 @@
     overflow-y: auto;
   }
   li {
+    display: flex;
+    justify-content: space-between;
     padding: 9px 12px;
     border-radius: 8px;
     cursor: pointer;
+  }
+  kbd {
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
   }
   li[aria-selected="true"] {
     background: var(--hover);

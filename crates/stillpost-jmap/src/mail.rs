@@ -176,6 +176,40 @@ pub struct EmailQuery {
     pub limit: u64,
 }
 
+/// Changes to one email; `None` leaves a property as it is.
+#[derive(Debug, Clone, Default)]
+pub struct EmailUpdate {
+    /// Replaces the email's mailboxes, which moves it.
+    pub mailboxes: Option<Vec<String>>,
+    pub seen: Option<bool>,
+    pub flagged: Option<bool>,
+}
+
+/// The result of a `Foo/set` call, as far as updates go.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetResponse {
+    pub new_state: Option<String>,
+    #[serde(default)]
+    pub updated: Option<HashMap<String, Value>>,
+    #[serde(default)]
+    pub not_updated: Option<HashMap<String, SetError>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SetError {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: Option<String>,
+}
+
+impl SetResponse {
+    /// Why the server refused to update `id`, if it did.
+    pub fn refused(&self, id: &str) -> Option<&SetError> {
+        self.not_updated.as_ref()?.get(id)
+    }
+}
+
 impl Request {
     pub fn mailbox_get(&mut self, account_id: &str) -> CallId {
         self.using(MAIL);
@@ -259,6 +293,28 @@ impl Request {
                 "fetchTextBodyValues": true,
                 "maxBodyValueBytes": MAX_BODY_VALUE_BYTES,
             }),
+        )
+    }
+
+    /// `Email/set` with one patch (RFC 8620, section 5.3).
+    pub fn email_set_update(&mut self, account_id: &str, id: &str, update: &EmailUpdate) -> CallId {
+        self.using(MAIL);
+        let keyword = |on: bool| if on { json!(true) } else { Value::Null };
+        let mut patch = serde_json::Map::new();
+        if let Some(mailboxes) = &update.mailboxes {
+            let ids: serde_json::Map<_, _> =
+                mailboxes.iter().map(|m| (m.clone(), json!(true))).collect();
+            patch.insert("mailboxIds".to_owned(), Value::Object(ids));
+        }
+        if let Some(seen) = update.seen {
+            patch.insert("keywords/$seen".to_owned(), keyword(seen));
+        }
+        if let Some(flagged) = update.flagged {
+            patch.insert("keywords/$flagged".to_owned(), keyword(flagged));
+        }
+        self.call(
+            "Email/set",
+            json!({ "accountId": account_id, "update": { id: patch } }),
         )
     }
 
@@ -434,5 +490,39 @@ mod tests {
         assert_eq!(changes.new_state, "m2");
         assert_eq!(changes.created, ["new-id"]);
         assert_eq!(changes.destroyed, ["old-id"]);
+    }
+
+    #[test]
+    fn an_update_patches_only_what_it_names() {
+        let mut request = Request::new();
+        request.email_set_update(
+            "A1",
+            "e1",
+            &EmailUpdate {
+                mailboxes: Some(vec!["archive".to_owned()]),
+                seen: Some(false),
+                flagged: None,
+            },
+        );
+
+        let body: Value = serde_json::from_str(&request.to_json()).unwrap();
+        assert_eq!(
+            body["methodCalls"][0][1],
+            json!({ "accountId": "A1", "update": { "e1": {
+                "mailboxIds": { "archive": true }, "keywords/$seen": null
+            } } })
+        );
+    }
+
+    #[test]
+    fn names_the_reason_an_update_was_refused() {
+        let response: SetResponse = serde_json::from_value(json!({
+            "accountId": "A1", "oldState": "1", "newState": "1", "updated": null,
+            "notUpdated": { "e1": { "type": "notFound", "description": null } }
+        }))
+        .unwrap();
+
+        assert_eq!(response.refused("e1").unwrap().kind, "notFound");
+        assert!(response.refused("e2").is_none());
     }
 }

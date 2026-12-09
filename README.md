@@ -35,7 +35,8 @@ The design, add-on model, security model and roadmap are in
 | `wit/` | The contracts between the core and add-on components, as WIT interfaces (`stillpost:mail`) |
 | `packages/sdk` | `@stillpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
 | `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
-| `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only |
+| `packages/components` | `@stillpost/components`, Svelte components for add-on views, styled by the design tokens |
+| `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders, message list, reading pane, archive with undo, keyboard shortcuts (J/K, E, Z, U, S, F) |
 
 The remaining core services and the first add-ons follow in phase 1.
 

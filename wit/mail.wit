@@ -114,6 +114,14 @@ interface store {
         text: option<string>,
     }
 
+    /// Changes to one email; `none` leaves a property as it is.
+    record email-update {
+        /// The mailboxes the email is in afterwards: moving replaces the whole set.
+        mailboxes: option<list<string>>,
+        seen: option<bool>,
+        flagged: option<bool>,
+    }
+
     variant error {
         /// The server rejected the account's credentials.
         unauthorized,
@@ -127,6 +135,9 @@ interface store {
 
     /// The body of one email, or `none` if the server no longer has it.
     body: func(account: account, email: string) -> result<option<message-body>, error>;
+
+    /// Changes one email on the server.
+    update: func(account: account, email: string, update: email-update) -> result<_, error>;
 
     /// A server-sent events URL that announces changes, if the server has one.
     push-url: func(account: account) -> result<option<string>, error>;

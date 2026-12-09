@@ -15,6 +15,7 @@
     "ui/src/**/*.ts",
     "ui/src/**/*.svelte",
     "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.svelte",
     "addons/*/src/**/*.ts",
     "addons/*/src/**/*.svelte",
     "vite.config.ts",

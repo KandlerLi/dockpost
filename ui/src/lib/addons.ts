@@ -28,6 +28,29 @@ export const TOKENS = [
   "--fast",
 ] as const;
 
+/** A palette entry a view asked for, after checking its shape. */
+export interface ViewCommand {
+  id: string;
+  title: string;
+  shortcut?: string;
+}
+
+const MAX_COMMANDS = 50;
+
+/** Checks a view's `shell.commands` call: strings only, bounded in number and length. */
+export function viewCommands(params: unknown): ViewCommand[] {
+  if (!Array.isArray(params) || params.length > MAX_COMMANDS) {
+    throw `shell.commands takes a list of at most ${MAX_COMMANDS} commands`;
+  }
+  return params.map((command: Partial<Record<keyof ViewCommand, unknown>> | null) => {
+    const { id, title, shortcut } = command ?? {};
+    if (typeof id !== "string" || typeof title !== "string" || !["string", "undefined"].includes(typeof shortcut)) {
+      throw "a command needs a string id and title, and an optional string shortcut";
+    }
+    return { id, title: title.slice(0, 80), shortcut: (shortcut as string | undefined)?.slice(0, 20) };
+  });
+}
+
 /** Answers an add-on view's calls on `port`. Returns a function that sends it messages. */
 export function serve(port: MessagePort, addon: string, call: CoreCall) {
   const send = (message: ShellMessage) => port.postMessage(message);

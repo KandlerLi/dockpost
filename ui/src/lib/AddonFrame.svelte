@@ -1,8 +1,9 @@
 <script lang="ts">
   import { PROTOCOL, type ConnectMessage, isReady } from "@stillpost/sdk/protocol";
 
-  import { type AddonView, serve, tokens } from "./addons";
+  import { type AddonView, type CoreCall, serve, tokens, viewCommands } from "./addons";
   import { addonCall, onSyncEvents } from "./core";
+  import { registerCommand, shell, unregisterCommands } from "./shell.svelte";
 
   let { view }: { view: AddonView } = $props();
 
@@ -24,7 +25,25 @@
     const connect: ConnectMessage = { type: "stillpost:connect", protocol: PROTOCOL };
     // The sandboxed view has an opaque origin, so "*" is the only target that reaches it.
     frame.contentWindow.postMessage(connect, "*", [port2]);
-    const send = serve(port1, view.id, addonCall);
+    const prefix = `${view.id}:`;
+    // Calls to the shell itself are answered here; everything else goes to the core.
+    const call: CoreCall = async (addon, method, params) => {
+      if (method === "shell.palette") {
+        shell.paletteOpen = true;
+        return null;
+      }
+      if (method === "shell.commands") {
+        const commands = viewCommands(params);
+        unregisterCommands(prefix);
+        for (const { id, title, shortcut } of commands) {
+          const run = () => send({ kind: "event", name: "command", data: { id } });
+          registerCommand({ id: prefix + id, title, shortcut, run });
+        }
+        return null;
+      }
+      return addonCall(addon, method, params);
+    };
+    const send = serve(port1, view.id, call);
 
     const root = document.documentElement;
     const sendTokens = () => send(tokens(getComputedStyle(root)));
@@ -41,6 +60,7 @@
       theme.disconnect();
       scheme.removeEventListener("change", sendTokens);
       unsubscribe();
+      unregisterCommands(prefix);
       port1.close();
     };
   }

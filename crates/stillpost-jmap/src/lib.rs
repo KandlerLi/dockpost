@@ -12,7 +12,8 @@ mod session;
 
 pub use mail::{
     ChangesResponse, EMAIL_SUMMARY_PROPERTIES, EmailAddress, EmailBody, EmailBodyPart,
-    EmailBodyValue, EmailQuery, EmailSummary, GetResponse, Mailbox, QueryResponse, Thread,
+    EmailBodyValue, EmailQuery, EmailSummary, EmailUpdate, GetResponse, Mailbox, QueryResponse,
+    SetError, SetResponse, Thread,
 };
 pub use request::{CallId, Error, Request, Response};
 pub use session::{Account, CORE, MAIL, Session};

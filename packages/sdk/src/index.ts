@@ -62,9 +62,25 @@ export interface RenderedMessage {
   remoteAllowed: boolean;
 }
 
+/** Changes to one email; leave out what stays as it is. Moving replaces `mailboxes`. */
+export interface EmailUpdate extends EmailRef {
+  mailboxes?: string[];
+  seen?: boolean;
+  flagged?: boolean;
+}
+
+/** An entry in the shell's command palette; `shortcut` is only shown, the view handles it. */
+export interface Command {
+  id: string;
+  title: string;
+  shortcut?: string;
+}
+
 export interface Events {
   /** An account finished a sync; `error` is null when it succeeded. */
   "mail.synced": { account: string; error: string | null };
+  /** The user ran one of this view's commands from the palette. */
+  command: { id: string };
 }
 
 export interface Stillpost {
@@ -77,6 +93,12 @@ export interface Stillpost {
     message(ref: EmailRef): Promise<RenderedMessage | null>;
     /** Loads remote images in this sender's messages from now on. Needs `mail:write`. */
     allowRemoteContent(ref: EmailRef): Promise<void>;
+    /** Moves an email or sets its flags, on the server and in the cache. Needs `mail:write`. */
+    update(update: EmailUpdate): Promise<void>;
+  };
+  shell: {
+    /** Replaces this view's entries in the command palette; runs arrive as `command` events. */
+    commands(commands: Command[]): Promise<void>;
   };
   on<E extends keyof Events>(name: E, listener: (data: Events[E]) => void): () => void;
 }
@@ -88,7 +110,15 @@ export function connect(win: Window = window): Promise<Stillpost> {
       const port = event.ports[0];
       if (event.source !== win.parent || !isConnect(event.data) || !port) return;
       win.removeEventListener("message", onMessage);
-      resolve(client(port, win.document.documentElement));
+      const stillpost = client(port, win.document.documentElement);
+      // Keys pressed in the view never reach the shell, so the palette shortcut is passed on.
+      win.addEventListener("keydown", (key) => {
+        if ((key.ctrlKey || key.metaKey) && key.key.toLowerCase() === "k") {
+          key.preventDefault();
+          port.postMessage({ id: 0, method: "shell.palette", params: null } satisfies Request);
+        }
+      });
+      resolve(stillpost);
     };
     win.addEventListener("message", onMessage);
     const ready: ReadyMessage = { type: "stillpost:ready", protocol: PROTOCOL };
@@ -143,6 +173,10 @@ export function client(port: MessagePort, root?: HTMLElement): Stillpost {
       emails: (page) => call("mail.emails", page),
       message: (ref) => call("mail.message", ref),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
+      update: (update) => call("mail.update", update),
+    },
+    shell: {
+      commands: (commands) => call("shell.commands", commands),
     },
     on(name, listener) {
       const set = listeners.get(name) ?? new Set();

@@ -36,6 +36,10 @@ impl store::Guest for Test {
         Ok(None)
     }
 
+    fn update(_: Account, _: String, _: store::EmailUpdate) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn push_url(_: Account) -> Result<Option<String>, Error> {
         Ok(None)
     }

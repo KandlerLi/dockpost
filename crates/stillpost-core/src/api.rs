@@ -8,6 +8,7 @@ use serde_json::Value;
 use stillpost_addon::{Manifest, Permission};
 use stillpost_model::{AccountId, Address, Email, Mailbox};
 
+use crate::addons::EmailUpdate;
 use crate::http::Transport;
 use crate::render::{self, Rendered};
 use crate::{Core, Error, oauth};
@@ -74,6 +75,17 @@ impl<T: Transport> Core<T> {
                     })
                 }))
             }
+            "mail.update" => {
+                let params: UpdateParams = parse(method, params)?;
+                let update = EmailUpdate {
+                    mailboxes: params.mailboxes,
+                    seen: params.seen,
+                    flagged: params.flagged,
+                };
+                self.update_email(&AccountId(params.account), &params.email, update)
+                    .await?;
+                Ok(Value::Null)
+            }
             "mail.allowRemoteContent" => {
                 let params: EmailParams = parse(method, params)?;
                 let id = AccountId(params.account);
@@ -120,6 +132,28 @@ impl<T: Transport> Core<T> {
         Ok(Some((token, page)))
     }
 
+    /// Changes the email on the server, then in the cache, so views see it at once.
+    async fn update_email(
+        &self,
+        id: &AccountId,
+        email: &str,
+        update: EmailUpdate,
+    ) -> Result<(), Error> {
+        let account = self.account(id)?;
+        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
+        provider.update(email, &update).await?;
+        let mut cache = self.cache();
+        if let Some(mut cached) = cache.email(id, email)? {
+            if let Some(mailboxes) = update.mailboxes {
+                cached.mailboxes = mailboxes;
+            }
+            cached.flags.seen = update.seen.unwrap_or(cached.flags.seen);
+            cached.flags.flagged = update.flagged.unwrap_or(cached.flags.flagged);
+            cache.upsert_emails(&[cached])?;
+        }
+        Ok(())
+    }
+
     fn sender(&self, id: &AccountId, email: &str) -> Result<Option<String>, Error> {
         let email = self.cache().email(id, email)?;
         Ok(email
@@ -133,7 +167,7 @@ fn required_permission(method: &str) -> Option<Permission> {
         "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" => {
             Some(Permission::MailRead)
         }
-        "mail.allowRemoteContent" => Some(Permission::MailWrite),
+        "mail.update" | "mail.allowRemoteContent" => Some(Permission::MailWrite),
         _ => None,
     }
 }
@@ -157,6 +191,16 @@ struct AccountParams {
 struct EmailParams {
     account: String,
     email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateParams {
+    account: String,
+    email: String,
+    mailboxes: Option<Vec<String>>,
+    seen: Option<bool>,
+    flagged: Option<bool>,
 }
 
 #[derive(Deserialize)]

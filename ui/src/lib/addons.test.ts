@@ -1,7 +1,7 @@
 import { client } from "@stillpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { type CoreCall, serve, tokens } from "./addons";
+import { type CoreCall, serve, tokens, viewCommands } from "./addons";
 
 /** A core that grants mail.accounts to org.example.reader only. */
 const core: CoreCall = async (addon, method) => {
@@ -53,5 +53,17 @@ describe("add-on views", () => {
 
     expect(message).toMatchObject({ kind: "tokens", scheme: "dark" });
     expect(message.kind === "tokens" && message.tokens["--ink"]).toBe("#ecebe7");
+  });
+});
+
+describe("view commands", () => {
+  it("keep only well-formed entries, with bounded titles", () => {
+    expect(viewCommands([{ id: "archive", title: "Archive message", shortcut: "E" }])).toEqual([
+      { id: "archive", title: "Archive message", shortcut: "E" },
+    ]);
+    expect(viewCommands([{ id: "x", title: "y".repeat(200) }])[0]?.title).toHaveLength(80);
+    expect(() => viewCommands([{ id: 1, title: "x" }])).toThrow();
+    expect(() => viewCommands("archive")).toThrow();
+    expect(() => viewCommands(Array.from({ length: 51 }, (_, i) => ({ id: `${i}`, title: "x" })))).toThrow();
   });
 });

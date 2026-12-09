@@ -234,7 +234,11 @@ frame only. The view announces itself, and the shell answers once with a
 MessagePort; a second announcement means the frame navigated, and the view is
 stopped. Calls over the port go to the core as `addon_call`, which checks
 them against the add-on's manifest (`mail.accounts` needs `mail:read`). The
-shell sends the design tokens on connect and on every theme change.
+shell sends the design tokens on connect and on every theme change. Calls
+named `shell.*` stay in the shell. `shell.commands` puts up to 50 plain-text
+entries in the command palette, and running one sends the view a `command`
+event. `shell.palette` opens the palette. The SDK sends it on Ctrl/Cmd K,
+because key presses inside a view's frame never reach the shell.
 
 **How components are isolated.** Contracts are WIT interfaces in `wit/`. A
 provider component is linked against exactly two things: the core's `http`

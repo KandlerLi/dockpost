@@ -19,6 +19,11 @@ export function registerCommand(command: Command): void {
   shell.commands = [...shell.commands.filter((c) => c.id !== command.id), command];
 }
 
+/** Removes every command whose id starts with `prefix`, such as a view's. */
+export function unregisterCommands(prefix: string): void {
+  shell.commands = shell.commands.filter((c) => !c.id.startsWith(prefix));
+}
+
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function notify(message: string): void {

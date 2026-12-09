@@ -968,6 +968,49 @@ async fn renders_a_message_safely_and_loads_images_once_the_sender_is_trusted() 
     assert_eq!(trusted["remoteAllowed"], true);
 }
 
+#[tokio::test]
+async fn archiving_moves_the_email_on_the_server_and_in_the_cache() {
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id", "archive-id"]),
+        query(&["e1"]),
+        emails("s1", &[("e1", "Hello")]),
+    ]);
+    let updated = jmap(&[serde_json::json!(["Email/set", {
+        "accountId": "A13824", "oldState": "s1", "newState": "s2", "updated": { "e1": null }
+    }])]);
+    let refused = jmap(&[serde_json::json!(["Email/set", {
+        "accountId": "A13824", "oldState": "s2", "newState": "s2",
+        "notUpdated": { "e1": { "type": "notFound" } }
+    }])]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &updated)
+        .route(API, 200, None, &refused);
+    let (core, id) = synced_account(server).await;
+    core.sync_account(&id).await.unwrap();
+    let writer = addon(r#"["mail:read", "mail:write"]"#);
+    let archive = serde_json::json!({
+        "account": id.0, "email": "e1", "mailboxes": ["archive-id"], "seen": true
+    });
+
+    let read_only = core
+        .addon_call(&addon(r#"["mail:read"]"#), "mail.update", archive.clone())
+        .await;
+    core.addon_call(&writer, "mail.update", archive.clone())
+        .await
+        .unwrap();
+    let refusal = core
+        .addon_call(&writer, "mail.update", archive)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(read_only, Err(Error::NotPermitted(_))));
+    let cached = core.cache().email(&id, "e1").unwrap().unwrap();
+    assert_eq!(cached.mailboxes, ["archive-id"]);
+    assert!(cached.flags.seen);
+    assert!(refusal.to_string().contains("notFound"), "{refusal}");
+}
+
 const TEST_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_TEST_PROVIDER"));
 
 /// The misbehaving test provider under tight limits, and an account it serves as `remote_id`.

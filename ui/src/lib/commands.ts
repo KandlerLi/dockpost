@@ -1,6 +1,8 @@
 export interface Command {
   id: string;
   title: string;
+  /** Shown next to the title; whoever registers the command handles the key. */
+  shortcut?: string;
   run: () => void | Promise<void>;
 }
 

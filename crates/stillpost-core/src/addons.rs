@@ -258,7 +258,7 @@ pub(crate) struct Instance<T: Transport> {
     limits: Limits,
 }
 
-pub(crate) use store::{Changes, MessageBody, States};
+pub(crate) use store::{Changes, EmailUpdate, MessageBody, States};
 
 impl<T: Transport> Instance<T> {
     pub(crate) async fn sync(&mut self, states: &States) -> Result<Changes, Error> {
@@ -288,6 +288,13 @@ impl<T: Transport> Instance<T> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let store = self.bindings.stillpost_mail_store();
         let call = store.call_body(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn update(&mut self, email: &str, update: &EmailUpdate) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_update(&mut self.store, &self.account, email, update);
         Ok(within(self.limits, call).await??)
     }
 

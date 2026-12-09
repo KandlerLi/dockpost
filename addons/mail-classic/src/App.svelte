@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { Account, Email, Mailbox, RenderedMessage, Stillpost } from "@stillpost/sdk";
+  import { Button, Toast } from "@stillpost/components";
+  import type { Account, Command, Email, EmailRef, Mailbox, RenderedMessage, Stillpost } from "@stillpost/sdk";
+  import { onMount } from "svelte";
+  import { slide } from "svelte/transition";
 
   let { stillpost }: { stillpost: Stillpost } = $props();
 
@@ -10,7 +13,11 @@
   let reading: Email | null = $state(null);
   let message: RenderedMessage | null = $state(null);
   let error: string | null = $state(null);
+  let focus = $state(false);
+  let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   async function load() {
@@ -26,11 +33,6 @@
     }
   }
 
-  $effect(() => {
-    void load();
-    return stillpost.on("mail.synced", () => void load());
-  });
-
   async function openFolder(account: string, mailbox: string) {
     open = { account, mailbox };
     reading = null;
@@ -38,27 +40,140 @@
     await load();
   }
 
-  async function read(email: Email) {
-    if (!open) return;
+  const refOf = (email: Email): EmailRef | null => (open ? { account: open.account, email: email.id } : null);
+
+  async function read(email: Email | null) {
     reading = email;
     message = null;
+    const ref = email && refOf(email);
+    if (!email || !ref) return;
+    document.getElementById(`m-${email.id}`)?.scrollIntoView({ block: "nearest" });
     try {
-      message = await stillpost.mail.message({ account: open.account, email: email.id });
-      if (!message) error = "This message is no longer on the server.";
+      if (!email.flags.seen) setFlags(email, { seen: true }).catch((e) => (error = describe(e)));
+      const rendered = await stillpost.mail.message(ref);
+      if (reading?.id !== email.id) return;
+      message = rendered;
+      if (!rendered) error = "This message is no longer on the server.";
     } catch (e) {
       error = describe(e);
     }
   }
 
   async function trustSender() {
-    if (!open || !reading) return;
+    const ref = reading && refOf(reading);
+    if (!ref) return;
     try {
-      await stillpost.mail.allowRemoteContent({ account: open.account, email: reading.id });
+      await stillpost.mail.allowRemoteContent(ref);
       await read(reading);
     } catch (e) {
       error = describe(e);
     }
   }
+
+  function step(by: 1 | -1) {
+    const index = emails.findIndex((e) => e.id === reading?.id);
+    const next = emails[index === -1 ? 0 : index + by];
+    if (next) void read(next);
+  }
+
+  async function setFlags(email: Email, flags: { seen?: boolean; flagged?: boolean }) {
+    const ref = refOf(email);
+    if (!ref) return;
+    await stillpost.mail.update({ ...ref, ...flags });
+    for (const e of [email, emails.find((e) => e.id === email.id), reading?.id === email.id ? reading : null]) {
+      if (e) Object.assign(e.flags, flags);
+    }
+  }
+
+  async function toggle(flag: "seen" | "flagged") {
+    if (!reading) return;
+    try {
+      await setFlags(reading, { [flag]: !reading.flags[flag] });
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
+  function notify(text: string, undo?: () => Promise<void>) {
+    toast = { text, undo };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 6000);
+  }
+
+  async function archive() {
+    const email = reading;
+    const ref = email && refOf(email);
+    if (!email || !ref || !open) return;
+    const target = folders[open.account]?.find((f) => f.role === "archive");
+    if (!target) {
+      error = "This account has no Archive folder.";
+      return;
+    }
+    if (email.mailboxes.includes(target.id)) return;
+    const before = email.mailboxes;
+    const from = open.mailbox;
+    const index = emails.findIndex((e) => e.id === email.id);
+    emails = emails.filter((e) => e.id !== email.id);
+    void read(emails[index] ?? emails[index - 1] ?? null);
+    try {
+      await stillpost.mail.update({ ...ref, mailboxes: [...before.filter((m) => m !== from), target.id] });
+      notify("Archived", async () => {
+        await stillpost.mail.update({ ...ref, mailboxes: before });
+        await load();
+        await read(emails.find((e) => e.id === email.id) ?? null);
+      });
+    } catch (e) {
+      error = describe(e);
+      await load();
+    }
+  }
+
+  async function undo() {
+    const action = toast?.undo;
+    if (!action) return;
+    toast = null;
+    try {
+      await action();
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
+  const actions: Record<string, { title: string; key: string; run: () => unknown }> = {
+    next: { title: "Next message", key: "J", run: () => step(1) },
+    previous: { title: "Previous message", key: "K", run: () => step(-1) },
+    archive: { title: "Archive message", key: "E", run: archive },
+    undo: { title: "Undo", key: "Z", run: undo },
+    "toggle-read": { title: "Mark as read or unread", key: "U", run: () => toggle("seen") },
+    "toggle-flag": { title: "Flag or unflag message", key: "S", run: () => toggle("flagged") },
+    focus: { title: "Toggle focus mode", key: "F", run: () => (focus = !focus) },
+  };
+  const keys: Record<string, string> = { ArrowDown: "next", ArrowUp: "previous" };
+  for (const [id, action] of Object.entries(actions)) keys[action.key.toLowerCase()] = id;
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "Escape" && focus) {
+      focus = false;
+      return;
+    }
+    const id = keys[event.key];
+    if (!id) return;
+    event.preventDefault();
+    void actions[id]?.run();
+  }
+
+  onMount(() => {
+    void load();
+    const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: a.title, shortcut: a.key }));
+    stillpost.shell.commands(commands).catch((e) => (error = describe(e)));
+    const offSync = stillpost.on("mail.synced", () => void load());
+    const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
+    return () => {
+      offSync();
+      offCommand();
+    };
+  });
 
   const sorted = (list: Mailbox[] = []) =>
     [...list].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
@@ -67,7 +182,9 @@
     new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 </script>
 
-<div class="panes">
+<svelte:window {onkeydown} />
+
+<div class="panes" class:focus>
   <nav aria-label="Folders">
     {#if accounts.length === 0 && !error}
       <p class="muted">No accounts yet.</p>
@@ -95,9 +212,12 @@
     {#if open && emails.length === 0}<p class="muted">No messages.</p>{/if}
     <ul>
       {#each emails as email (email.id)}
-        <li>
+        <li id="m-{email.id}" out:slide={{ duration: motion ? 180 : 0 }}>
           <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)}>
-            <span class="row"><span class="from">{sender(email)}</span><time>{when(email.receivedAt)}</time></span>
+            <span class="row">
+              <span class="from">{#if email.flags.flagged}<span class="flag" aria-label="Flagged">⚑</span>{/if}{sender(email)}</span>
+              <time>{when(email.receivedAt)}</time>
+            </span>
             <span class="subject">{email.subject || "(no subject)"}</span>
             <span class="preview">{email.preview}</span>
           </button>
@@ -109,23 +229,40 @@
   <article aria-label="Message">
     {#if reading}
       <header>
-        <h1>{reading.subject || "(no subject)"}</h1>
-        <p class="muted">{sender(reading)} · {when(reading.receivedAt)}</p>
+        <div>
+          <h1>{reading.subject || "(no subject)"}</h1>
+          <p class="muted">{sender(reading)} · {when(reading.receivedAt)}</p>
+        </div>
+        <div class="tools">
+          <Button variant="quiet" onclick={archive} title="Archive (E)">Archive</Button>
+          <Button variant="quiet" onclick={() => (focus = !focus)} title="Focus mode (F)">
+            {focus ? "Exit focus" : "Focus"}
+          </Button>
+        </div>
       </header>
       {#if message?.remoteBlocked}
         <p class="banner">
           Remote images are blocked to protect your privacy.
-          <button onclick={trustSender}>Always load from {reading.from[0]?.email}</button>
+          <Button onclick={trustSender}>Always load from {reading.from[0]?.email}</Button>
         </p>
       {/if}
       {#if message}
         <iframe src={message.url} title="Message body" sandbox="" referrerpolicy="no-referrer"></iframe>
       {/if}
     {:else}
-      <p class="muted empty">Select a message to read it.</p>
+      <p class="muted empty">Select a message to read it. <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>E</kbd> archives.</p>
     {/if}
   </article>
 </div>
+
+{#if toast}
+  <Toast>
+    {toast.text}
+    {#snippet action()}
+      {#if toast?.undo}<Button onclick={undo}>Undo</Button>{/if}
+    {/snippet}
+  </Toast>
+{/if}
 
 <style>
   .panes {
@@ -220,8 +357,31 @@
     font-size: 12px;
   }
   header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
     padding: 16px 20px 8px;
     border-bottom: 1px solid var(--line);
+  }
+  .tools {
+    display: flex;
+    gap: 4px;
+    flex: none;
+  }
+  .focus nav,
+  .focus .list {
+    display: none;
+  }
+  .flag {
+    color: var(--accent);
+    margin-right: 4px;
+  }
+  kbd {
+    font: inherit;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
   }
   h1 {
     margin: 0 0 4px;
@@ -239,15 +399,6 @@
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     font-size: 13px;
-  }
-  .banner button {
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 4px 10px;
-    background: var(--paper);
-    color: var(--ink);
-    font: inherit;
-    cursor: pointer;
   }
   iframe {
     flex: 1;
