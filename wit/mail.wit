@@ -326,7 +326,7 @@ interface calendar-store {
         time: time,
         time-zone: option<string>,
         busy: bool,
-        /// Only when creating, or changing a whole series.
+        /// Only when creating, or changing a whole series; `none` keeps the series' rule.
         recurrence: option<recurrence>,
     }
 

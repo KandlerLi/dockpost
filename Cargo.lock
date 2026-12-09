@@ -2300,6 +2300,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core 1.1.0",
  "jiff-static 1.1.0",
+ "jiff-tzdb 1.0.0",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
@@ -3100,6 +3101,16 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap 2.14.2",
  "memchr",
+]
+
+[[package]]
+name = "occur"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cabe39c95433e5856ef25a72fa8fa5a86421becc67d2c96dd955a5b22da984ed"
+dependencies = [
+ "jiff 1.1.0",
+ "jiff-tzdb 1.0.0",
 ]
 
 [[package]]
@@ -4387,6 +4398,7 @@ dependencies = [
 name = "stillpost-jmap-provider"
 version = "0.1.0"
 dependencies = [
+ "occur",
  "serde",
  "serde_json",
  "stillpost-jmap",

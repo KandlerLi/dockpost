@@ -2262,18 +2262,35 @@ async fn calendars_need_their_permissions_and_a_sane_range() {
 }
 
 #[tokio::test]
-async fn a_server_offering_calendars_its_provider_cannot_serve_still_syncs_mail() {
+async fn a_jmap_server_with_calendars_syncs_mail_and_expanded_series() {
     let host = "groupware.example.com";
     let session = session(host).replace(
         r#""accountCapabilities":{"urn:ietf:params:jmap:mail":{}}"#,
         r#""accountCapabilities":{"urn:ietf:params:jmap:mail":{},"urn:ietf:params:jmap:calendars":{}}"#,
     );
     assert!(session.contains("calendars"), "{session}");
-    let first = jmap(&[
+    let mail = jmap(&[
         mailboxes("m1", &["inbox-id"]),
         query(&[]),
         emails("s1", &[]),
     ]);
+    let calendars = serde_json::json!(["Calendar/get", {
+        "accountId": "A13824", "state": "k1", "notFound": [],
+        "list": [{ "id": "b", "name": "Calendar", "color": null, "isDefault": true,
+                   "myRights": { "mayWriteOwn": true } }]
+    }]);
+    let probe = jmap(&[
+        calendars,
+        serde_json::json!(["CalendarEvent/get", {
+            "accountId": "A13824", "state": "e1", "notFound": [], "list": []
+        }]),
+    ]);
+    let events = jmap(&[serde_json::json!(["CalendarEvent/get", {
+        "accountId": "A13824", "state": "e1", "notFound": [],
+        "list": [{ "id": "c", "calendarIds": { "b": true }, "title": "Standup",
+                   "start": "2026-01-05T10:00:00", "timeZone": "Europe/Berlin",
+                   "duration": "PT15M", "recurrenceRules": [{ "frequency": "weekly" }] }]
+    }])]);
     let server = FakeServer::default()
         .route(
             &format!("GET https://{host}/.well-known/jmap"),
@@ -2281,7 +2298,9 @@ async fn a_server_offering_calendars_its_provider_cannot_serve_still_syncs_mail(
             None,
             &session,
         )
-        .route(&format!("POST https://{host}/jmap/"), 200, None, &first);
+        .route(&format!("POST https://{host}/jmap/"), 200, None, &mail)
+        .route(&format!("POST https://{host}/jmap/"), 200, None, &probe)
+        .route(&format!("POST https://{host}/jmap/"), 200, None, &events);
     let core = core(server);
     let account = core
         .add_account(JMAP, host, "jane", Secret::new(PASSWORD))
@@ -2292,4 +2311,6 @@ async fn a_server_offering_calendars_its_provider_cannot_serve_still_syncs_mail(
 
     assert!(account.uses("calendar.store"));
     assert_eq!(report.mailboxes, 1);
+    // A weekly series across the year-long window.
+    assert!((50..=54).contains(&report.events), "{}", report.events);
 }

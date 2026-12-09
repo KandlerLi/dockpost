@@ -1,6 +1,6 @@
 # 5. Calendar events sync as occurrences in a window
 
-- Status: accepted
+- Status: accepted, amended 2026-12-09
 - Date: 2026-12-09
 
 ## Context
@@ -51,3 +51,18 @@ caches those occurrences as they are.
   series, which both servers model differently. It can come later as a third
   scope.
 - Offline, the calendar is read-only until the provider is reachable again.
+
+## Amendment: a provider expands where its server does not
+
+Stalwart (tested with v1.2.4) ignores `expandRecurrences` in
+`CalendarEvent/query` and returns each series once. The decision stands for
+the core and for views: they still see occurrences only. Expanding moves into
+the provider where the server cannot do it:
+
+- The JMAP provider fetches the series and expands their JSCalendar
+  recurrence rules (via the `occur` crate) and overrides in the event's time
+  zone. An occurrence's ID is its series' ID and its recurrence ID, such as
+  `c/2026-12-21T10:00:00`; changing or removing one writes an override.
+- The Graph provider keeps using `calendarView`, which expands on the server.
+- A server that does expand can be used by the JMAP provider later, without
+  a change to the contract.
