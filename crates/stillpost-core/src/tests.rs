@@ -100,6 +100,9 @@ fn mock_keychain() {
     INIT.call_once(|| keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap()));
 }
 
+/// The built-in JMAP provider's add-on ID.
+const JMAP: &str = "stillpost.jmap";
+
 fn session(host: &str) -> String {
     serde_json::json!({
         "capabilities": { "urn:ietf:params:jmap:core": {}, "urn:ietf:params:jmap:mail": {} },
@@ -151,7 +154,8 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
     .unwrap();
 
     let account = core
-        .add_jmap_account(
+        .add_account(
+            JMAP,
             "add.example.com",
             " jane@example.com ",
             Secret::new(PASSWORD),
@@ -159,7 +163,10 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
         .await
         .unwrap();
 
-    assert_eq!(account.id.0, "jmap:https://add.example.com:A13824");
+    assert_eq!(
+        account.id.0,
+        "stillpost.jmap:https://add.example.com:A13824"
+    );
     assert_eq!(account.server, "https://add.example.com/jmap/session");
     assert_eq!(core.accounts().unwrap(), std::slice::from_ref(&account));
     assert_eq!(
@@ -188,7 +195,7 @@ async fn never_sends_credentials_to_another_origin() {
     ));
 
     let error = core
-        .add_jmap_account("example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap_err();
 
@@ -210,7 +217,7 @@ async fn treats_an_anonymous_session_as_a_rejected_sign_in() {
     ));
 
     let error = core
-        .add_jmap_account("anon.example.com", "jane", Secret::new("wrong"))
+        .add_account(JMAP, "anon.example.com", "jane", Secret::new("wrong"))
         .await
         .unwrap_err();
 
@@ -224,7 +231,12 @@ async fn refuses_plain_http_except_on_loopback() {
     let core = core(FakeServer::default());
 
     let error = core
-        .add_jmap_account("http://mail.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(
+            JMAP,
+            "http://mail.example.com",
+            "jane",
+            Secret::new(PASSWORD),
+        )
         .await
         .unwrap_err();
 
@@ -234,9 +246,9 @@ async fn refuses_plain_http_except_on_loopback() {
     assert_eq!(info.message, error.to_string());
     assert!(info.values["server"].starts_with("http://"));
     assert!(core.http.requests().is_empty());
-    assert!(session_url("http://localhost:8080").is_ok());
-    assert!(session_url("http://127.0.0.1").is_ok());
-    assert!(session_url("https://user:pw@mail.example.com").is_err());
+    assert!(server_url("http://localhost:8080").is_ok());
+    assert!(server_url("http://127.0.0.1").is_ok());
+    assert!(server_url("https://user:pw@mail.example.com").is_err());
 }
 
 #[tokio::test]
@@ -249,7 +261,7 @@ async fn stores_nothing_when_the_server_rejects_the_password() {
     ));
 
     let error = core
-        .add_jmap_account("reject.example.com", "jane", Secret::new("wrong"))
+        .add_account(JMAP, "reject.example.com", "jane", Secret::new("wrong"))
         .await
         .unwrap_err();
 
@@ -280,7 +292,7 @@ async fn syncs_mailboxes_with_the_stored_credentials() {
         &mailboxes,
     ));
     let account = core
-        .add_jmap_account("refresh.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "refresh.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
 
@@ -314,7 +326,7 @@ async fn syncs_mailboxes_with_the_stored_credentials() {
 async fn removing_an_account_deletes_its_credentials_and_cache() {
     let core = core(server("remove.example.com"));
     let account = core
-        .add_jmap_account("remove.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "remove.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
 
@@ -400,7 +412,7 @@ async fn signs_in_with_oauth_through_an_identity_provider() {
     };
 
     let account = core
-        .add_jmap_account_with_oauth("oauth.example.com", &provider, browser("the-code"))
+        .add_account_with_oauth(JMAP, "oauth.example.com", &provider, browser("the-code"))
         .await
         .unwrap();
 
@@ -438,7 +450,7 @@ async fn refreshes_an_expiring_token_and_revokes_it_on_removal() {
         &responses,
     ));
     let account = core
-        .add_jmap_account("expiry.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "expiry.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
     secrets::store(
@@ -492,7 +504,8 @@ async fn reports_servers_without_oauth() {
     let core = core(server("plain.example.com"));
 
     let error = core
-        .add_jmap_account_with_oauth(
+        .add_account_with_oauth(
+            JMAP,
             "plain.example.com",
             &OAuthProvider::default(),
             |_: &Url| -> Result<(), String> { panic!("no browser without OAuth") },
@@ -563,7 +576,7 @@ const API: &str = "POST https://sync.example.com/jmap/";
 async fn synced_account(server: FakeServer) -> (Core<FakeServer>, AccountId) {
     let core = core(server);
     let account = core
-        .add_jmap_account("sync.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "sync.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
     (core, account.id)
@@ -784,7 +797,7 @@ async fn the_provider_cannot_reach_another_origin() {
     );
     let core = core(server);
     let id = core
-        .add_jmap_account("sync.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "sync.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap()
         .id;
@@ -811,7 +824,7 @@ async fn renews_a_rejected_token_and_retries_once() {
             .route(RENEW_API, 200, None, &first),
     );
     let account = core
-        .add_jmap_account("renew.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "renew.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
     secrets::store(
@@ -1348,7 +1361,7 @@ async fn hands_no_oversized_response_to_a_provider() {
         &huge,
     ));
     let account = core
-        .add_jmap_account("large.example.com", "jane", Secret::new(PASSWORD))
+        .add_account(JMAP, "large.example.com", "jane", Secret::new(PASSWORD))
         .await
         .unwrap();
 
@@ -1436,4 +1449,67 @@ async fn offers_a_password_sign_in_when_the_server_has_no_oauth() {
 
     assert_eq!(found[0].server, "https://sync.example.com/.well-known/jmap");
     assert_eq!(found[0].sign_in, [stillpost_addon::SignIn::Password]);
+    assert_eq!(core.account_providers()[0].id, JMAP);
+}
+
+#[tokio::test]
+async fn signing_in_again_keeps_the_accounts_id() {
+    let core = core(server("again.example.com"));
+    let earlier = Account {
+        id: AccountId("jmap:https://again.example.com:A13824".to_owned()),
+        provider: JMAP.to_owned(),
+        remote_id: "A13824".to_owned(),
+        name: "jane@example.com".to_owned(),
+        server: "https://again.example.com/jmap/session".to_owned(),
+        contracts: Vec::new(),
+    };
+    core.cache().upsert_account(&earlier).unwrap();
+
+    let account = core
+        .add_account(JMAP, "again.example.com", "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+
+    assert_eq!(account.id, earlier.id);
+    assert_eq!(core.accounts().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_provider_signs_in_to_a_service_that_is_not_mail() {
+    let mut core = core(FakeServer::default().route(
+        "GET https://tickets.example.com/",
+        200,
+        None,
+        "Jane's desk",
+    ));
+    let component = wasmtime::component::Component::new(addons::engine(), TEST_PROVIDER).unwrap();
+    let manifest = "id = \"org.example.tickets\"\nversion = \"0.1.0\"\n\
+                    provides = [\"org.example.tickets\"]\n\
+                    [contributes.account]\nsign-in = [\"password\"]";
+    core.install(addons::Provider::load(manifest, &component, addons::Limits::PROVIDER).unwrap());
+    let view = addon(r#"["mail:read"]"#);
+
+    let account = core
+        .add_account(
+            "org.example.tickets",
+            "tickets.example.com",
+            "jane",
+            Secret::new(PASSWORD),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(account.name, "Jane's desk");
+    assert_eq!(account.provider, "org.example.tickets");
+    assert!(account.uses("org.example.tickets") && !account.uses("mail.store"));
+    assert_eq!(
+        core.addon_call(&view, "mail.accounts", serde_json::json!(null))
+            .await
+            .unwrap(),
+        serde_json::json!([])
+    );
+    assert!(matches!(
+        core.sync_account(&account.id).await,
+        Err(Error::Addon(reason)) if reason.contains("serves no mail")
+    ));
 }

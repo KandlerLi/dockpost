@@ -137,6 +137,21 @@ impl Cache {
         Ok(accounts)
     }
 
+    /// Switches one of the contracts an account offers on or off; false if it offers none
+    /// by that name.
+    pub fn set_contract(
+        &self,
+        account: &AccountId,
+        contract: &str,
+        enabled: bool,
+    ) -> Result<bool, Error> {
+        let changed = self.conn.execute(
+            "UPDATE account_contract SET enabled = ?3 WHERE account = ?1 AND contract = ?2",
+            params![account.0, contract, enabled],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// Removes the account and everything cached for it.
     pub fn remove_account(&self, account: &AccountId) -> Result<(), Error> {
         self.conn

@@ -18,6 +18,8 @@ interface http {
 
     record response {
         status: u16,
+        /// Where a redirect points, as the server wrote it.
+        location: option<string>,
         body: string,
     }
 
@@ -30,6 +32,37 @@ interface http {
 
     /// Redirects are returned, not followed. The core renews expired tokens itself.
     send: func(request: request) -> result<response, error>;
+}
+
+/// Implemented by every provider: whom a sign-in belongs to and what it offers.
+interface account {
+    record signed-in {
+        /// The provider's own id for the account, such as a JMAP account id.
+        remote-id: string,
+        /// A name for people, such as the address.
+        name: string,
+        /// The URL to serve the account from, on the origin signed in at.
+        server: string,
+        /// The contracts it offers, such as `mail.store`.
+        contracts: list<string>,
+    }
+
+    variant error {
+        /// The server rejected the credentials.
+        unauthorized,
+        /// The server sent the sign-in to another origin, such as a login page in front of it.
+        redirected(string),
+        /// The provider tried to reach a URL it may not.
+        not-permitted(string),
+        /// The server could not be reached or failed; the same call may succeed later.
+        unreachable(string),
+        /// The server answered, but not as this provider expects.
+        failed(string),
+    }
+
+    /// Checks fresh credentials at `server`, the address the user signed in at. The core
+    /// adds them to requests to its origin.
+    sign-in: func(server: string) -> result<signed-in, error>;
 }
 
 /// Implemented by mail providers: they turn a backend into the core's mail model.
@@ -176,8 +209,14 @@ interface store {
     is-change: func(account: account, event: string, data: string) -> bool;
 }
 
-/// A mail provider add-on.
-world provider {
+/// A provider add-on: it signs accounts in and serves the contracts they offer.
+world account-provider {
     import http;
+    export account;
+}
+
+/// A provider add-on that serves mail.
+world provider {
+    include account-provider;
     export store;
 }

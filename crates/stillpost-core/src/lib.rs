@@ -20,11 +20,10 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use stillpost_cache::Cache;
-use stillpost_jmap::Session;
-use stillpost_model::{Account, AccountId, Mailbox};
+use stillpost_model::{Account, AccountId, Contract, Mailbox};
 use url::{Host, Url};
 
-pub use discovery::Service;
+pub use discovery::{AccountProvider, Service};
 pub use error_info::ErrorInfo;
 pub use http::{Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
 pub use secrets::{Credentials, Secret};
@@ -43,14 +42,14 @@ pub enum Error {
          of it; enter the mail server's own address instead"
     )]
     CrossOriginRedirect(String),
-    #[error("the server redirected too many times")]
-    TooManyRedirects,
     #[error("the server rejected the sign-in")]
     Unauthorized,
     #[error("the server answered with HTTP status {0}")]
     HttpStatus(u16),
-    #[error("this account offers no mail")]
-    NoMailAccount,
+    #[error("this account offers nothing Stillpost can use")]
+    NothingOffered,
+    #[error("there is no provider {0}")]
+    UnknownProvider(String),
     #[error("there is no account {0}")]
     UnknownAccount(String),
     #[error("the keychain has no credentials for this account; sign in again")]
@@ -103,7 +102,8 @@ pub struct OAuthProvider {
 pub struct Core<T: Transport> {
     cache: Mutex<Cache>,
     http: Arc<T>,
-    jmap: addons::Provider<T>,
+    /// The installed provider add-ons; the built-in JMAP provider comes first.
+    providers: Vec<addons::Provider<T>>,
     /// Rendered messages by the unguessable token in their URL, newest last.
     pages: Mutex<VecDeque<(String, render::Rendered)>>,
     /// One outbox replay at a time, so nothing is sent or changed twice.
@@ -116,16 +116,17 @@ impl<T: Transport> Core<T> {
         Ok(Self {
             cache: Mutex::new(cache),
             http: Arc::new(http),
-            jmap: addons::Provider::jmap()?,
+            providers: vec![addons::Provider::jmap()?],
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
         })
     }
 
-    /// Signs in to a JMAP server with a username and an (app) password.
-    /// `server` is a host name, a base URL or the session URL itself.
-    pub async fn add_jmap_account(
+    /// Signs in with a username and an (app) password to `server`, a host name or URL,
+    /// which the add-on `provider` serves.
+    pub async fn add_account(
         &self,
+        provider: &str,
         server: &str,
         username: &str,
         password: Secret,
@@ -134,31 +135,34 @@ impl<T: Transport> Core<T> {
             username: username.trim().to_owned(),
             password,
         };
-        self.sign_in(session_url(server)?, credentials).await
+        self.sign_in(provider, server_url(server)?, credentials)
+            .await
     }
 
-    /// Signs in to a JMAP server with OAuth in the system browser; `open` shows the
-    /// authorization URL there. The browser returns to a loopback address on this device.
-    pub async fn add_jmap_account_with_oauth(
+    /// Signs in to `server`, which the add-on `provider` serves, with OAuth in the system
+    /// browser; `open` shows the authorization URL there. The browser returns to a loopback
+    /// address on this device.
+    pub async fn add_account_with_oauth(
         &self,
+        provider: &str,
         server: &str,
-        provider: &OAuthProvider,
+        oauth: &OAuthProvider,
         open: impl FnOnce(&Url) -> Result<(), String>,
     ) -> Result<Account, Error> {
-        let session = session_url(server)?;
-        let issuer = match provider.issuer.as_deref().map(str::trim) {
+        let signed_at = server_url(server)?;
+        let issuer = match oauth.issuer.as_deref().map(str::trim) {
             Some(issuer) if !issuer.is_empty() => {
                 let url =
                     Url::parse(issuer).map_err(|_| Error::InvalidServer(issuer.to_owned()))?;
                 ensure_secure(&url)?;
                 url
             }
-            _ => Url::parse(&session.origin().ascii_serialization())
+            _ => Url::parse(&signed_at.origin().ascii_serialization())
                 .map_err(|_| Error::InvalidServer(server.to_owned()))?,
         };
         let metadata = oauth::discover(&*self.http, &issuer).await?;
         let loopback = oauth::Loopback::bind().await?;
-        let client_id = match provider.client_id.as_deref().map(str::trim) {
+        let client_id = match oauth.client_id.as_deref().map(str::trim) {
             Some(id) if !id.is_empty() => id.to_owned(),
             _ => match &metadata.registration_endpoint {
                 Some(endpoint) => {
@@ -198,21 +202,58 @@ impl<T: Transport> Core<T> {
             access_token: tokens.access_token,
             refresh_token: tokens.refresh_token,
         };
-        self.sign_in(session, credentials).await
+        self.sign_in(provider, signed_at, credentials).await
     }
 
-    /// Fetches the session with fresh credentials and stores the account.
-    async fn sign_in(&self, session_url: Url, credentials: Credentials) -> Result<Account, Error> {
-        let (url, session) = self.fetch_session(session_url, &credentials).await?;
-        ensure_secure(&api_url(&session)?)?;
-        let remote_id = session.primary_mail_account().ok_or(Error::NoMailAccount)?;
-        let id = AccountId(format!(
-            "jmap:{}:{remote_id}",
-            url.origin().ascii_serialization()
-        ));
-        let account = session
-            .mail_account(id, &self.jmap.id, url.as_str())
-            .ok_or(Error::NoMailAccount)?;
+    /// Lets the provider check fresh credentials, then stores the account. Signing in
+    /// again to the same account keeps its ID.
+    async fn sign_in(
+        &self,
+        provider: &str,
+        signed_at: Url,
+        credentials: Credentials,
+    ) -> Result<Account, Error> {
+        let provider = self.provider(provider)?;
+        let signed = provider
+            .sign_in(self.http.clone(), &signed_at, credentials.clone())
+            .await?;
+        let server =
+            Url::parse(&signed.server).map_err(|_| Error::InvalidServer(signed.server.clone()))?;
+        if server.origin() != signed_at.origin() {
+            return Err(Error::CrossOriginRedirect(signed.server));
+        }
+        if signed.contracts.is_empty() {
+            return Err(Error::NothingOffered);
+        }
+        let same = |a: &Account| {
+            a.provider == provider.id
+                && a.remote_id == signed.remote_id
+                && Url::parse(&a.server).is_ok_and(|s| s.origin() == server.origin())
+        };
+        let id = match self.accounts()?.into_iter().find(same) {
+            Some(existing) => existing.id,
+            None => AccountId(format!(
+                "{}:{}:{}",
+                provider.id,
+                server.origin().ascii_serialization(),
+                signed.remote_id
+            )),
+        };
+        let account = Account {
+            id,
+            provider: provider.id.clone(),
+            remote_id: signed.remote_id,
+            name: signed.name,
+            server: server.to_string(),
+            contracts: signed
+                .contracts
+                .into_iter()
+                .map(|name| Contract {
+                    name,
+                    enabled: true,
+                })
+                .collect(),
+        };
 
         secrets::store(&account.id, &credentials)?;
         if let Err(error) = self.cache().upsert_account(&account) {
@@ -220,6 +261,16 @@ impl<T: Transport> Core<T> {
             return Err(error.into());
         }
         Ok(account)
+    }
+
+    /// Switches one of the contracts an account offers on or off.
+    pub fn set_contract(&self, id: &AccountId, contract: &str, enabled: bool) -> Result<(), Error> {
+        let account = self.account(id)?;
+        if self.cache().set_contract(&account.id, contract, enabled)? {
+            Ok(())
+        } else {
+            Err(Error::InvalidParams(format!("{contract} for {}", id.0)))
+        }
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>, Error> {
@@ -255,54 +306,23 @@ impl<T: Transport> Core<T> {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn provider(&self, id: &str) -> Result<&addons::Provider<T>, Error> {
+        self.providers
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| Error::UnknownProvider(id.to_owned()))
+    }
+
+    #[cfg(test)]
+    fn install(&mut self, provider: addons::Provider<T>) {
+        self.providers.push(provider);
+    }
+
     fn account(&self, id: &AccountId) -> Result<Account, Error> {
         self.accounts()?
             .into_iter()
             .find(|a| &a.id == id)
             .ok_or_else(|| Error::UnknownAccount(id.0.clone()))
-    }
-
-    /// Follows redirects within the same origin only, so credentials never leave it.
-    async fn fetch_session(
-        &self,
-        mut url: Url,
-        credentials: &Credentials,
-    ) -> Result<(Url, Session), Error> {
-        for _ in 0..=MAX_REDIRECTS {
-            let response = self
-                .http
-                .send(HttpRequest {
-                    method: Method::Get,
-                    url: url.clone(),
-                    authorization: Some(credentials.authorization()),
-                    body: None,
-                })
-                .await?;
-            match response.status {
-                200 => {
-                    let session = Session::parse(&response.body)?;
-                    // Some servers answer rejected credentials with an anonymous session.
-                    if session.username.is_empty() {
-                        return Err(Error::Unauthorized);
-                    }
-                    return Ok((url, session));
-                }
-                301 | 302 | 303 | 307 | 308 => {
-                    let next = response
-                        .location
-                        .as_deref()
-                        .and_then(|location| url.join(location).ok())
-                        .ok_or(Error::HttpStatus(response.status))?;
-                    if next.origin() != url.origin() {
-                        return Err(Error::CrossOriginRedirect(next.to_string()));
-                    }
-                    url = next;
-                }
-                401 | 403 => return Err(Error::Unauthorized),
-                status => return Err(Error::HttpStatus(status)),
-            }
-        }
-        Err(Error::TooManyRedirects)
     }
 }
 
@@ -342,10 +362,11 @@ async fn credentials<T: Transport>(
     Ok(refreshed)
 }
 
-fn session_url(server: &str) -> Result<Url, Error> {
+/// A server the user typed: a host name or a URL, HTTPS unless on loopback.
+fn server_url(server: &str) -> Result<Url, Error> {
     let server = server.trim();
     let invalid = || Error::InvalidServer(server.to_owned());
-    let mut url = if server.contains("://") {
+    let url = if server.contains("://") {
         Url::parse(server)
     } else {
         Url::parse(&format!("https://{server}"))
@@ -355,14 +376,7 @@ fn session_url(server: &str) -> Result<Url, Error> {
         return Err(invalid());
     }
     ensure_secure(&url)?;
-    if url.path() == "/" {
-        url.set_path("/.well-known/jmap");
-    }
     Ok(url)
-}
-
-fn api_url(session: &Session) -> Result<Url, Error> {
-    Url::parse(&session.api_url).map_err(|_| Error::InvalidServer(session.api_url.clone()))
 }
 
 fn ensure_secure(url: &Url) -> Result<(), Error> {

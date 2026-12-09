@@ -9,7 +9,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use stillpost_cache::Cache;
-use stillpost_core::{Core, ErrorInfo, OAuthProvider, ReqwestTransport, Secret, Service, render};
+use stillpost_core::{
+    AccountProvider, Core, ErrorInfo, OAuthProvider, ReqwestTransport, Secret, Service, render,
+};
 use stillpost_model::{Account, AccountId, Mailbox};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
@@ -51,6 +53,13 @@ struct SyncEvent {
     error: Option<ErrorInfo>,
 }
 
+/// Syncs the account's mail in the background, if the user uses its mail.
+fn watch_mail(app: &AppHandle, account: &Account) {
+    if account.uses("mail.store") {
+        watch(app, account.id.clone());
+    }
+}
+
 fn watch(app: &AppHandle, id: AccountId) {
     let handle = app.clone();
     let account = id.clone();
@@ -80,8 +89,14 @@ struct AccountView {
     id: String,
     name: String,
     server: String,
-    /// The contracts it offers, such as `mail.store`.
-    offers: Vec<String>,
+    /// The contracts it offers, such as `mail.store`, and whether each is used.
+    contracts: Vec<ContractView>,
+}
+
+#[derive(Serialize)]
+struct ContractView {
+    name: String,
+    enabled: bool,
 }
 
 impl From<Account> for AccountView {
@@ -90,7 +105,14 @@ impl From<Account> for AccountView {
             id: account.id.0,
             name: account.name,
             server: account.server,
-            offers: account.contracts.into_iter().map(|c| c.name).collect(),
+            contracts: account
+                .contracts
+                .into_iter()
+                .map(|c| ContractView {
+                    name: c.name,
+                    enabled: c.enabled,
+                })
+                .collect(),
         }
     }
 }
@@ -128,6 +150,12 @@ fn list_accounts(core: State<'_, AppCore>) -> Result<Vec<AccountView>, ErrorInfo
     Ok(accounts.into_iter().map(AccountView::from).collect())
 }
 
+/// The installed providers accounts can be set up with.
+#[tauri::command]
+fn account_providers(core: State<'_, AppCore>) -> Vec<AccountProvider> {
+    core.account_providers()
+}
+
 /// The servers the installed providers find for an email address or a server address.
 #[tauri::command]
 async fn discover_account(
@@ -138,40 +166,64 @@ async fn discover_account(
 }
 
 #[tauri::command]
-async fn add_jmap_account(
+async fn add_account(
     app: AppHandle,
     core: State<'_, AppCore>,
+    provider: String,
     server: String,
     username: String,
     password: String,
 ) -> Result<AccountView, ErrorInfo> {
     let account = core
-        .add_jmap_account(&server, &username, Secret::new(password))
+        .add_account(&provider, &server, &username, Secret::new(password))
         .await?;
-    watch(&app, account.id.clone());
+    watch_mail(&app, &account);
     Ok(account.into())
 }
 
 /// Opens the sign-in page in the system browser; the web view never sees it.
 #[tauri::command]
-async fn add_jmap_account_oauth(
+async fn add_account_oauth(
     app: AppHandle,
     core: State<'_, AppCore>,
+    provider: String,
     server: String,
     issuer: Option<String>,
     client_id: Option<String>,
 ) -> Result<AccountView, ErrorInfo> {
-    let provider = OAuthProvider { issuer, client_id };
+    let oauth = OAuthProvider { issuer, client_id };
     let open = |url: &tauri::Url| {
         app.opener()
             .open_url(url.as_str(), None::<&str>)
             .map_err(|e| format!("cannot open the browser: {e}"))
     };
     let account = core
-        .add_jmap_account_with_oauth(&server, &provider, open)
+        .add_account_with_oauth(&provider, &server, &oauth, open)
         .await?;
-    watch(&app, account.id.clone());
+    watch_mail(&app, &account);
     Ok(account.into())
+}
+
+/// Switches one of an account's contracts on or off; mail sync follows `mail.store`.
+#[tauri::command]
+fn set_contract(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    watchers: State<'_, Watchers>,
+    id: String,
+    contract: String,
+    enabled: bool,
+) -> Result<(), ErrorInfo> {
+    let id = AccountId(id);
+    core.set_contract(&id, &contract, enabled)?;
+    if contract == "mail.store" {
+        if enabled {
+            watch(&app, id);
+        } else {
+            watchers.stop(&id);
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -271,8 +323,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(Watchers::default());
     app.manage(messages::Links::default());
     app.manage(addons::Addons::built_in()?);
-    for account in accounts {
-        watch(app.handle(), account.id);
+    for account in &accounts {
+        watch_mail(app.handle(), account);
     }
     Ok(())
 }
@@ -289,9 +341,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             core_info,
             list_accounts,
+            account_providers,
             discover_account,
-            add_jmap_account,
-            add_jmap_account_oauth,
+            add_account,
+            add_account_oauth,
+            set_contract,
             remove_account,
             list_mailboxes,
             sync_events,

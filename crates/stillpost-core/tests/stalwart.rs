@@ -101,7 +101,12 @@ async fn reads_writes_and_sends_on_a_real_server() {
             .contains(&stillpost_addon::SignIn::Password)
     );
     let account = core
-        .add_jmap_account(&found[0].server, USER, Secret::new(password))
+        .add_account(
+            &found[0].provider,
+            &found[0].server,
+            USER,
+            Secret::new(password),
+        )
         .await
         .expect("sign-in");
     assert!(account.contracts.iter().any(|c| c.name == "mail.store"));

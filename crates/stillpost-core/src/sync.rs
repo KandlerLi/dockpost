@@ -32,7 +32,10 @@ impl<T: Transport> Core<T> {
         // Local changes first, so the server's answer already includes them.
         self.flush(id).await?;
         let account = self.account(id)?;
-        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), &account)
+            .await?;
         let mut report = SyncReport::default();
         for _ in 0..MAX_ROUNDS {
             let states = {
@@ -136,7 +139,10 @@ impl<T: Transport> Core<T> {
         on_synced(self.sync_account(id).await?);
 
         let account = self.account(id)?;
-        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), &account)
+            .await?;
         let Some(url) = provider.push_url().await? else {
             tokio::time::sleep(POLL_INTERVAL).await;
             return Ok(());

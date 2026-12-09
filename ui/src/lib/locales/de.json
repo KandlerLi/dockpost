@@ -55,10 +55,8 @@
   "error.invalid-server": "{server} ist keine gültige Serveradresse",
   "error.insecure-server": "{server} ist nicht verschlüsselt; nutze eine https://-Adresse",
   "error.cross-origin-redirect": "Der Server hat die Anmeldung an eine andere Adresse geschickt ({target}), wahrscheinlich eine vorgeschaltete Login-Seite. Gib stattdessen die Adresse des Mailservers selbst ein.",
-  "error.too-many-redirects": "Der Server hat zu oft weitergeleitet",
   "error.unauthorized": "Der Server hat die Anmeldung abgelehnt",
   "error.http-status": "Der Server hat mit HTTP-Status {status} geantwortet",
-  "error.no-mail-account": "Dieses Konto bietet keine Mails an",
   "error.unknown-account": "Dieses Konto gibt es nicht",
   "error.missing-credentials": "Im Schlüsselbund fehlen die Zugangsdaten für dieses Konto; melde dich neu an",
   "error.oauth-unsupported": "{server} bietet keine Anmeldung im Browser an; nutze ein App-Passwort oder gib einen Identitätsanbieter an",
@@ -78,5 +76,7 @@
   "accounts.searching": "Suche deinen Mailserver…",
   "accounts.notFound": "Für diese Adresse hat kein Mailserver geantwortet. Gib die Adresse deines Mailservers ein, wie dein Anbieter sie nennt.",
   "accounts.found": "Mailserver: {host}",
-  "accounts.change": "Ändern"
+  "accounts.change": "Ändern",
+  "error.nothing-offered": "Dieses Konto bietet nichts an, was Stillpost nutzen kann",
+  "error.unknown-provider": "Das Add-on {provider}, das dieses Konto bedient, ist nicht installiert"
 }

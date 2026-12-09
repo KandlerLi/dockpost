@@ -301,7 +301,10 @@ impl<T: Transport> Core<T> {
             return Ok(Vec::new());
         }
         let account = self.account(id)?;
-        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), &account)
+            .await?;
         let mut refusals = Vec::new();
 
         for draft in drafts {

@@ -36,10 +36,12 @@ fn keeps_the_users_choice_of_contracts_when_an_account_signs_in_again() {
         contract("calendar.store", true),
         contract("mail.store", true),
     ];
-    cache
-        .conn
-        .execute("UPDATE account_contract SET enabled = 0", [])
-        .unwrap();
+    assert!(
+        cache
+            .set_contract(&account_id(), "mail.store", false)
+            .unwrap()
+    );
+    assert!(!cache.set_contract(&account_id(), "tasks", true).unwrap());
 
     cache.upsert_account(&again).unwrap();
 

@@ -177,10 +177,16 @@ sign-in   = ["browser", "password"] # OAuth in the system browser, or an (app) p
 
 The core probes without credentials and offers only the flows the server
 supports: the browser when it publishes OAuth metadata. When nothing answers,
-the user enters the server's address. Accounts record the provider's add-on
-ID and the contracts they offer; JMAP reads these from the account's
-capabilities. Sign-in itself still runs in the core for the built-in JMAP
-provider, and the user cannot yet switch contracts off (#15).
+the user enters the server's address and the provider to use.
+
+The core runs the sign-in flow and holds the credentials. Then it calls the
+provider's `account.sign-in` (`wit/mail.wit`), which every provider exports;
+the core adds the credentials to the provider's requests to that origin. The
+provider answers with the account's ID, name, the URL to serve it from and
+the contracts it offers. JMAP reads these from the account's capabilities.
+An account that offers nothing is turned down. Only providers of
+`mail.store` export `store` as well. Users switch each contract on or off in
+the account list; mail syncs only while `mail.store` is on.
 
 ### Manifest
 

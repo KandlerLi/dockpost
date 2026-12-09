@@ -6,9 +6,11 @@
   "permissions": [
     "allow-core-info",
     "allow-list-accounts",
+    "allow-account-providers",
     "allow-discover-account",
-    "allow-add-jmap-account",
-    "allow-add-jmap-account-oauth",
+    "allow-add-account",
+    "allow-add-account-oauth",
+    "allow-set-contract",
     "allow-remove-account",
     "allow-list-mailboxes",
     "allow-sync-events",

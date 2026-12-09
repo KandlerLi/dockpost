@@ -4,7 +4,7 @@ use stillpost_jmap::Session;
 use url::Url;
 
 use crate::http::{HttpRequest, Method, Transport};
-use crate::{Core, Error, MAX_REDIRECTS, oauth, session_url};
+use crate::{Core, Error, MAX_REDIRECTS, oauth, server_url};
 
 /// A server a provider can serve for an address, and the ways to sign in to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -15,14 +15,38 @@ pub struct Service {
     pub sign_in: Vec<SignIn>,
 }
 
+/// An installed provider that accounts can be set up with, and its sign-in flows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountProvider {
+    pub id: String,
+    pub sign_in: Vec<SignIn>,
+}
+
 impl<T: Transport> Core<T> {
+    /// The providers to pick from when discovery finds nothing.
+    pub fn account_providers(&self) -> Vec<AccountProvider> {
+        self.providers
+            .iter()
+            .filter_map(|p| {
+                Some(AccountProvider {
+                    id: p.id.clone(),
+                    sign_in: p.account.as_ref()?.sign_in.clone(),
+                })
+            })
+            .collect()
+    }
+
     /// The servers the installed providers find for `address`: an email address, whose
     /// domain and its usual mail hosts are tried, or a server's own address.
     pub async fn discover(&self, address: &str) -> Result<Vec<Service>, Error> {
-        let Some(entry) = &self.jmap.account else {
-            return Ok(Vec::new());
-        };
-        if !entry.discovery.contains(&Discovery::Jmap) {
+        let jmap: Vec<_> = self
+            .providers
+            .iter()
+            .filter_map(|p| Some((p, p.account.as_ref()?)))
+            .filter(|(_, entry)| entry.discovery.contains(&Discovery::Jmap))
+            .collect();
+        if jmap.is_empty() {
             return Ok(Vec::new());
         }
         let candidates = match address.trim().rsplit_once('@') {
@@ -32,26 +56,28 @@ impl<T: Transport> Core<T> {
                 format!("jmap.{domain}"),
             ]
             .iter()
-            .filter_map(|host| session_url(host).ok())
+            .filter_map(|host| jmap_url(host).ok())
             .collect(),
-            None => vec![session_url(address)?],
+            None => vec![jmap_url(address)?],
         };
         for url in candidates {
             if !self.serves_jmap(url.clone()).await {
                 continue;
             }
-            let mut sign_in = Vec::new();
-            if entry.sign_in.contains(&SignIn::Browser) && self.offers_oauth(&url).await {
-                sign_in.push(SignIn::Browser);
-            }
-            if entry.sign_in.contains(&SignIn::Password) {
-                sign_in.push(SignIn::Password);
-            }
-            return Ok(vec![Service {
-                provider: self.jmap.id.clone(),
-                server: url.to_string(),
-                sign_in,
-            }]);
+            let browser = self.offers_oauth(&url).await;
+            return Ok(jmap
+                .iter()
+                .map(|(provider, entry)| Service {
+                    provider: provider.id.clone(),
+                    server: url.to_string(),
+                    sign_in: entry
+                        .sign_in
+                        .iter()
+                        .copied()
+                        .filter(|flow| *flow != SignIn::Browser || browser)
+                        .collect(),
+                })
+                .collect());
         }
         Ok(Vec::new())
     }
@@ -90,4 +116,13 @@ impl<T: Transport> Core<T> {
             Err(_) => false,
         }
     }
+}
+
+/// Where a JMAP server publishes its session (RFC 8620, section 2.2).
+fn jmap_url(server: &str) -> Result<Url, Error> {
+    let mut url = server_url(server)?;
+    if url.path() == "/" {
+        url.set_path("/.well-known/jmap");
+    }
+    Ok(url)
 }

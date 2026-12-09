@@ -34,10 +34,10 @@ impl Error {
             Error::InvalidServer(_) => "invalid-server",
             Error::InsecureServer(_) => "insecure-server",
             Error::CrossOriginRedirect(_) => "cross-origin-redirect",
-            Error::TooManyRedirects => "too-many-redirects",
             Error::Unauthorized => "unauthorized",
             Error::HttpStatus(_) => "http-status",
-            Error::NoMailAccount => "no-mail-account",
+            Error::NothingOffered => "nothing-offered",
+            Error::UnknownProvider(_) => "unknown-provider",
             Error::UnknownAccount(_) => "unknown-account",
             Error::MissingCredentials => "missing-credentials",
             Error::OAuthUnsupported(_) => "oauth-unsupported",
@@ -65,6 +65,7 @@ impl Error {
             Error::CrossOriginRedirect(target) => ("target", target.clone()),
             Error::HttpStatus(status) => ("status", status.to_string()),
             Error::UnknownAccount(account) => ("account", account.clone()),
+            Error::UnknownProvider(provider) => ("provider", provider.clone()),
             Error::UnknownMethod(method) | Error::InvalidParams(method) => {
                 ("method", method.clone())
             }
@@ -77,10 +78,9 @@ impl Error {
             | Error::NotPermitted(d)
             | Error::Provider(d)
             | Error::Addon(d) => ("detail", d.clone()),
-            Error::TooManyRedirects
-            | Error::Unauthorized
-            | Error::NoMailAccount
-            | Error::MissingCredentials => return Vec::new(),
+            Error::Unauthorized | Error::NothingOffered | Error::MissingCredentials => {
+                return Vec::new();
+            }
         };
         vec![value]
     }

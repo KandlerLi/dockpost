@@ -4350,6 +4350,7 @@ dependencies = [
  "serde_json",
  "stillpost-jmap",
  "stillpost-model",
+ "url",
  "wit-bindgen 0.64.0",
 ]
 

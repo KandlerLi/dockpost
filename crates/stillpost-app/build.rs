@@ -9,9 +9,11 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "core_info",
         "list_accounts",
+        "account_providers",
         "discover_account",
-        "add_jmap_account",
-        "add_jmap_account_oauth",
+        "add_account",
+        "add_account_oauth",
+        "set_contract",
         "remove_account",
         "list_mailboxes",
         "sync_events",

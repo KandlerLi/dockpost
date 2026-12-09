@@ -3,8 +3,9 @@
     type AccountView,
     type MailboxView,
     type Service,
-    addJmapAccount,
-    addJmapAccountOAuth,
+    accountProviders,
+    addAccount,
+    addAccountOAuth,
     discoverAccount,
     errorMessage,
     hostOf,
@@ -12,6 +13,7 @@
     listMailboxes,
     onSyncEvents,
     removeAccount,
+    setContract,
   } from "./core";
   import { t } from "./i18n.svelte";
   import { shell } from "./shell.svelte";
@@ -86,7 +88,8 @@
   async function find() {
     const typed = notFound && server.trim();
     const [found] = await discoverAccount(typed ? server : address);
-    const chosen = found ?? (typed ? { provider: "", server, signIn: ["browser", "password"] } : null);
+    const [provider] = typed && !found ? await accountProviders() : [];
+    const chosen = found ?? (provider ? { provider: provider.id, server, signIn: provider.signIn } : null);
     notFound = !chosen;
     if (!chosen) return;
     service = chosen;
@@ -97,12 +100,23 @@
   async function signIn(service: Service) {
     const account =
       method === "browser"
-        ? await addJmapAccountOAuth(service.server, issuer, clientId)
-        : await addJmapAccount(service.server, username, password);
+        ? await addAccountOAuth(service, issuer, clientId)
+        : await addAccount(service, username, password);
     accounts = [...accounts.filter((a) => a.id !== account.id), account];
     address = "";
     startOver();
     void showMailboxes(account.id);
+  }
+
+  async function toggle(account: AccountView, contract: string, box: HTMLInputElement) {
+    const enabled = box.checked;
+    try {
+      await setContract(account.id, contract, enabled);
+      account.contracts = account.contracts.map((c) => (c.name === contract ? { ...c, enabled } : c));
+    } catch (e) {
+      box.checked = !enabled;
+      error = errorMessage(e);
+    }
   }
 
   function startOver() {
@@ -155,7 +169,18 @@
           <div class="who">
             <strong>{account.name}</strong>
             <span>{hostOf(account.server)} · {summary(mailboxes[account.id])}</span>
-            <span class="offers">{account.offers.map(offerName).join(" · ")}</span>
+            <span class="contracts">
+              {#each account.contracts as contract (contract.name)}
+                <label class="contract">
+                  <input
+                    type="checkbox"
+                    checked={contract.enabled}
+                    onchange={(event) => toggle(account, contract.name, event.currentTarget)}
+                  />
+                  {offerName(contract.name)}
+                </label>
+              {/each}
+            </span>
           </div>
           {#if confirming === account.id}
             <span class="confirm">
@@ -290,6 +315,17 @@
   .who span,
   .muted {
     color: var(--muted);
+  }
+  .contracts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 2px;
+  }
+  .contract {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
   }
   .confirm {
     display: flex;

@@ -17,5 +17,6 @@ pub use mail::{
     EmailBodyValue, EmailQuery, EmailSummary, EmailUpdate, GetResponse, Mailbox, QueryResponse,
     SetError, SetResponse, Thread,
 };
+pub use model::MailAccount;
 pub use request::{CallId, Error, Request, Response};
 pub use session::{Account, CORE, MAIL, Session};

@@ -55,10 +55,8 @@
   "error.invalid-server": "{server} is not a valid server address",
   "error.insecure-server": "{server} is not encrypted; use an https:// address",
   "error.cross-origin-redirect": "The server sent the sign-in to another address ({target}), probably a login page in front of it. Enter the mail server's own address instead.",
-  "error.too-many-redirects": "The server redirected too many times",
   "error.unauthorized": "The server rejected the sign-in",
   "error.http-status": "The server answered with HTTP status {status}",
-  "error.no-mail-account": "This account offers no mail",
   "error.unknown-account": "There is no such account",
   "error.missing-credentials": "The keychain has no credentials for this account; sign in again",
   "error.oauth-unsupported": "{server} offers no browser sign-in; use an app password or name an identity provider",
@@ -78,5 +76,7 @@
   "accounts.searching": "Looking for your mail server…",
   "accounts.notFound": "No mail server answered for this address. Enter your mail server's address, as your provider names it.",
   "accounts.found": "Mail server: {host}",
-  "accounts.change": "Change"
+  "accounts.change": "Change",
+  "error.nothing-offered": "This account offers nothing Stillpost can use",
+  "error.unknown-provider": "The add-on {provider} that serves this account is not installed"
 }

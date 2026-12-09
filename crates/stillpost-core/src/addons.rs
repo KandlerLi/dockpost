@@ -25,6 +25,18 @@ mod bindings {
     });
 }
 
+/// Every provider signs in through this world; mail providers add `store` on top.
+mod account_bindings {
+    wasmtime::component::bindgen!({
+        world: "account-provider",
+        path: "../../wit",
+        imports: { default: async },
+        exports: { default: async },
+        with: { "stillpost:mail/http": super::bindings::stillpost::mail::http },
+    });
+}
+
+pub(crate) use account_bindings::exports::stillpost::mail::account;
 pub(crate) use bindings::exports::stillpost::mail::store;
 use bindings::stillpost::mail::http;
 
@@ -138,12 +150,14 @@ fn addon(error: impl std::fmt::Display) -> Error {
     Error::Addon(error.to_string())
 }
 
-/// A loaded mail provider add-on, ready to serve accounts.
+/// A loaded provider add-on, ready to sign accounts in and serve them.
 pub(crate) struct Provider<T: Transport> {
     /// The add-on ID accounts it serves are stored under.
     pub(crate) id: String,
     pub(crate) account: Option<stillpost_addon::AccountEntry>,
-    pre: bindings::ProviderPre<HostState<T>>,
+    signs_in: account_bindings::AccountProviderPre<HostState<T>>,
+    /// Only for providers of `mail.store`.
+    mail: Option<bindings::ProviderPre<HostState<T>>>,
     hosts: Vec<String>,
     limits: Limits,
 }
@@ -166,23 +180,19 @@ impl<T: Transport> Provider<T> {
         limits: Limits,
     ) -> Result<Self, Error> {
         let manifest = Manifest::parse(manifest).map_err(addon)?;
-        if !manifest.provides.iter().any(|c| c.as_str() == "mail.store") {
-            return Err(Error::Addon(format!(
-                "{} does not provide mail.store",
-                manifest.id.as_str()
-            )));
-        }
         let mut linker = Linker::new(engine());
         add_wasi_basics(&mut linker).map_err(addon)?;
         http::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
-        let pre = linker
-            .instantiate_pre(component)
-            .and_then(bindings::ProviderPre::new)
-            .map_err(addon)?;
+        let pre = linker.instantiate_pre(component).map_err(addon)?;
+        let serves_mail = manifest.provides.iter().any(|c| c.as_str() == "mail.store");
         Ok(Self {
             id: manifest.id.as_str().to_owned(),
             account: manifest.contributes.account.clone(),
-            pre,
+            signs_in: account_bindings::AccountProviderPre::new(pre.clone()).map_err(addon)?,
+            mail: serves_mail
+                .then(|| bindings::ProviderPre::new(pre))
+                .transpose()
+                .map_err(addon)?,
             limits,
             hosts: manifest
                 .network
@@ -192,21 +202,35 @@ impl<T: Transport> Provider<T> {
         })
     }
 
-    /// A fresh instance serving `account`, holding its current credentials.
-    pub(crate) async fn start(
+    /// Asks the provider whom fresh `credentials` at `server` belong to.
+    pub(crate) async fn sign_in(
         &self,
         http: Arc<T>,
-        account: &Account,
-    ) -> Result<Instance<T>, Error> {
-        let credentials = credentials(&*http, &account.id, false).await?;
-        let origin = Url::parse(&account.server)
-            .map_err(|_| Error::InvalidServer(account.server.clone()))?
-            .origin();
+        server: &Url,
+        credentials: Credentials,
+    ) -> Result<account::SignedIn, Error> {
+        // Fresh credentials need no renewing, so the store needs no account to save them to.
+        let mut store = self.store(http, AccountId(String::new()), credentials, server.origin())?;
+        store.data_mut().refreshed = true;
+        let bindings = within(self.limits, self.signs_in.instantiate_async(&mut store)).await?;
+        let call = bindings
+            .stillpost_mail_account()
+            .call_sign_in(&mut store, server.as_str());
+        Ok(within(self.limits, call).await??)
+    }
+
+    fn store(
+        &self,
+        http: Arc<T>,
+        account: AccountId,
+        credentials: Credentials,
+        origin: Origin,
+    ) -> Result<Store<HostState<T>>, Error> {
         let state = HostState {
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
             http,
-            account: account.id.clone(),
+            account,
             credentials,
             refreshed: false,
             limits: MemoryLimit(self.limits.memory),
@@ -223,7 +247,25 @@ impl<T: Transport> Provider<T> {
         store
             .fuel_async_yield_interval(Some(10_000_000))
             .map_err(addon)?;
-        let bindings = within(self.limits, self.pre.instantiate_async(&mut store)).await?;
+        Ok(store)
+    }
+
+    /// A fresh instance serving `account`, holding its current credentials.
+    pub(crate) async fn start(
+        &self,
+        http: Arc<T>,
+        account: &Account,
+    ) -> Result<Instance<T>, Error> {
+        let pre = self
+            .mail
+            .as_ref()
+            .ok_or_else(|| Error::Addon(format!("{} serves no mail", self.id)))?;
+        let credentials = credentials(&*http, &account.id, false).await?;
+        let origin = Url::parse(&account.server)
+            .map_err(|_| Error::InvalidServer(account.server.clone()))?
+            .origin();
+        let mut store = self.store(http, account.id.clone(), credentials, origin)?;
+        let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
         Ok(Instance {
             store,
             bindings,
@@ -330,6 +372,18 @@ impl<T: Transport> Instance<T> {
         match state.grant.check(url).map_err(Error::NotPermitted)? {
             Access::Account => Ok(Some(state.credentials.authorization())),
             Access::Public => Ok(None),
+        }
+    }
+}
+
+impl From<account::Error> for Error {
+    fn from(error: account::Error) -> Self {
+        match error {
+            account::Error::Unauthorized => Error::Unauthorized,
+            account::Error::Redirected(to) => Error::CrossOriginRedirect(to),
+            account::Error::NotPermitted(reason) => Error::NotPermitted(reason),
+            account::Error::Unreachable(reason) => Error::Unreachable(reason),
+            account::Error::Failed(reason) => Error::Provider(reason),
         }
     }
 }
@@ -441,6 +495,7 @@ impl<T: Transport> http::Host for HostState<T> {
         }
         Ok(http::Response {
             status: response.status,
+            location: response.location,
             body: response.body,
         })
     }
@@ -549,14 +604,14 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_component_whose_manifest_does_not_provide_a_mail_store() {
+    fn a_provider_without_mail_store_signs_in_but_serves_no_mail() {
         let component = Component::new(engine(), JMAP_COMPONENT).unwrap();
         let manifest = JMAP_MANIFEST.replace(r#"["mail.store"]"#, "[]");
 
-        let error =
+        let provider =
             Provider::<crate::ReqwestTransport>::load(&manifest, &component, Limits::PROVIDER)
-                .err();
+                .unwrap();
 
-        assert!(matches!(error, Some(Error::Addon(reason)) if reason.contains("mail.store")));
+        assert!(provider.mail.is_none());
     }
 }

@@ -9,8 +9,8 @@ export interface AccountView {
   id: string;
   name: string;
   server: string;
-  /** The contracts it offers, such as `mail.store`. */
-  offers: string[];
+  /** The contracts it offers, such as `mail.store`, and whether the user uses each. */
+  contracts: { name: string; enabled: boolean }[];
 }
 
 export interface MailboxView {
@@ -32,15 +32,29 @@ export interface Service {
 /** The servers the installed providers find for an email address or a server address. */
 export const discoverAccount = (address: string) => invoke<Service[]>("discover_account", { address });
 
-export const addJmapAccount = (server: string, username: string, password: string) =>
-  invoke<AccountView>("add_jmap_account", { server, username, password });
+/** An installed provider that accounts can be set up with. */
+export interface AccountProvider {
+  id: string;
+  signIn: Service["signIn"];
+}
 
-export const addJmapAccountOAuth = (server: string, issuer: string, clientId: string) =>
-  invoke<AccountView>("add_jmap_account_oauth", {
-    server,
+/** The providers to pick from when discovery finds nothing. */
+export const accountProviders = () => invoke<AccountProvider[]>("account_providers");
+
+export const addAccount = (service: Service, username: string, password: string) =>
+  invoke<AccountView>("add_account", { provider: service.provider, server: service.server, username, password });
+
+export const addAccountOAuth = (service: Service, issuer: string, clientId: string) =>
+  invoke<AccountView>("add_account_oauth", {
+    provider: service.provider,
+    server: service.server,
     issuer: issuer.trim() || null,
     clientId: clientId.trim() || null,
   });
+
+/** Switches one of an account's contracts on or off. */
+export const setContract = (id: string, contract: string, enabled: boolean) =>
+  invoke<void>("set_contract", { id, contract, enabled });
 
 export const removeAccount = (id: string) => invoke<void>("remove_account", { id });
 

@@ -184,7 +184,10 @@ impl<T: Transport> Core<T> {
             Some(sender) => self.cache().remote_content_allowed(id, &sender)?,
             None => false,
         };
-        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), &account)
+            .await?;
         let Some(body) = provider.body(email).await? else {
             return Ok(None);
         };
