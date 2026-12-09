@@ -185,6 +185,16 @@ commands = ["snooze", "archive-all"]
 settings = "settings.json"
 ```
 
+### Languages
+
+The user picks one language in the general settings; by default it is the
+system's. Every add-on ships its strings per language and must include
+English, which the manifest check enforces. When an add-on lacks the chosen
+language, it falls back to the base language (`de` for `de-AT`), then to
+English. The shell hands the language to each view on connect and when it
+changes, as it does the design tokens, and views format dates and numbers
+with it.
+
 ### Docking points
 
 | Docking point | What an add-on contributes |
