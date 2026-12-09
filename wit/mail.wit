@@ -8,6 +8,7 @@ interface http {
         get,
         post,
         patch,
+        delete,
     }
 
     record request {

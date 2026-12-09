@@ -10,6 +10,7 @@ pub enum Method {
     Get,
     Post,
     Patch,
+    Delete,
 }
 
 /// No `Debug`: a form body can carry an authorization code or a refresh token.
@@ -121,6 +122,7 @@ impl Transport for ReqwestTransport {
             Method::Get => self.client.get(request.url),
             Method::Post => self.client.post(request.url),
             Method::Patch => self.client.patch(request.url),
+            Method::Delete => self.client.delete(request.url),
         };
         if let Some(authorization) = request.authorization {
             builder = builder.header(reqwest::header::AUTHORIZATION, authorization);

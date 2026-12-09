@@ -767,6 +767,7 @@ impl<T: Transport> HostState<T> {
                 http::Method::Get => Method::Get,
                 http::Method::Post => Method::Post,
                 http::Method::Patch => Method::Patch,
+                http::Method::Delete => Method::Delete,
             },
             url: url.clone(),
             authorization: (*access == Access::Account).then(|| self.credentials.authorization()),

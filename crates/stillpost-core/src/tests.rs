@@ -41,6 +41,7 @@ impl FakeServer {
             Method::Get => "GET",
             Method::Post => "POST",
             Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
         };
         let key = format!("{method} {}", request.url);
         if let Some(Body::Json(body) | Body::Form(body)) = &request.body {
@@ -1660,6 +1661,7 @@ fn graph_server() -> FakeServer {
             .to_string(),
         )
         .route(&format!("POST {GRAPH}/$batch"), 200, None, &batch.to_string())
+        .route(&format!("GET {GRAPH}/me/calendars"), 200, None, r#"{"value":[]}"#)
         .route(
             &delta("AQMkInbox"),
             200,
@@ -1977,7 +1979,7 @@ async fn signs_in_to_outlook_with_the_registered_app() {
             browser_for(
                 "M.C5-code",
                 "05d9f99d-cf94-4861-82d3-bec4e1ad5762",
-                "User.Read Mail.ReadWrite Mail.Send offline_access",
+                "User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite offline_access",
             ),
         )
         .await
@@ -2313,4 +2315,183 @@ async fn a_jmap_server_with_calendars_syncs_mail_and_expanded_series() {
     assert_eq!(report.mailboxes, 1);
     // A weekly series across the year-long window.
     assert!((50..=54).contains(&report.events), "{}", report.events);
+}
+
+/// An Outlook event as `calendarView` returns it, times in UTC.
+fn graph_event(
+    id: &str,
+    subject: &str,
+    start: &str,
+    end: &str,
+    series: Option<&str>,
+) -> serde_json::Value {
+    let all_day = !start.contains('T');
+    let at = |t: &str| {
+        let t = if all_day {
+            format!("{t}T00:00:00.0000000")
+        } else {
+            format!("{t}.0000000")
+        };
+        serde_json::json!({ "dateTime": t, "timeZone": "UTC" })
+    };
+    serde_json::json!({ "id": id, "subject": subject, "bodyPreview": "", "location": { "displayName": "" },
+        "start": at(start), "end": at(end), "isAllDay": all_day,
+        "showAs": if all_day { "free" } else { "busy" },
+        "seriesMasterId": series, "type": if series.is_some() { "occurrence" } else { "singleInstance" } })
+}
+
+#[tokio::test]
+async fn keeps_an_outlook_calendar_through_graph() {
+    let view = |calendar: &str| format!("GET {GRAPH}/me/calendars/{calendar}/calendarView");
+    let event = |id: &str| format!("{GRAPH}/me/events/{id}");
+    let standup = graph_event(
+        "AAMkOcc1",
+        "Standup",
+        "2026-12-14T09:00:00",
+        "2026-12-14T09:15:00",
+        Some("AAMkMaster"),
+    );
+    let master = graph_event(
+        "AAMkMaster",
+        "Standup",
+        "2026-12-07T09:00:00",
+        "2026-12-07T09:15:00",
+        None,
+    );
+    let server = FakeServer::default()
+        .route(
+            &format!("GET {GRAPH}/me?$select=id,displayName,mail,userPrincipalName"),
+            200,
+            None,
+            r#"{"id":"7c2a1b5e9d3f4a60","displayName":"Jane Doe","mail":null,"userPrincipalName":"jane@example.com"}"#,
+        )
+        .route(
+            &format!("GET {GRAPH}/me/calendars"),
+            200,
+            None,
+            &serde_json::json!({ "value": [
+                { "id": "AAMkCal", "name": "Calendar", "hexColor": "#3555e0", "isDefaultCalendar": true, "canEdit": true },
+                { "id": "AAMkBirthdays", "name": "Birthdays", "hexColor": "", "isDefaultCalendar": false, "canEdit": false }
+            ] })
+            .to_string(),
+        )
+        .route(
+            &view("AAMkCal"),
+            200,
+            None,
+            &serde_json::json!({ "value": [standup.clone()],
+                "@odata.nextLink": format!("{GRAPH}/me/calendars/AAMkCal/calendarView?$skiptoken=v2") })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {GRAPH}/me/calendars/AAMkCal/calendarView?$skiptoken=v2"),
+            200,
+            None,
+            &serde_json::json!({ "value": [graph_event("AAMkHoliday", "Holiday", "2026-12-24", "2026-12-27", None)] })
+                .to_string(),
+        )
+        .route(&view("AAMkBirthdays"), 200, None, r#"{"value":[]}"#)
+        .route(&format!("POST {GRAPH}/me/calendars/AAMkCal/events"), 201, None, r#"{"id":"AAMkNew"}"#)
+        .route(&format!("GET {}", event("AAMkOcc1")), 200, None, &standup.to_string())
+        .route(&format!("GET {}", event("AAMkMaster")), 200, None, &master.to_string())
+        .route(&format!("PATCH {}", event("AAMkMaster")), 200, None, "{}")
+        .route(&format!("PATCH {}", event("AAMkOcc1")), 200, None, "{}")
+        .route(&format!("DELETE {}", event("AAMkMaster")), 204, None, "");
+    let (core, account) = graph_account(server).await;
+    let id = &account.id;
+
+    assert!(account.uses("calendar.store"));
+    assert_eq!(core.sync_calendars(&account).await.unwrap(), 2);
+
+    let calendars = core.cache().calendars(id).unwrap();
+    assert_eq!(calendars.len(), 2);
+    assert!(
+        calendars
+            .iter()
+            .any(|c| c.name == "Birthdays" && c.read_only && c.color.is_none())
+    );
+    let occurrence = core.cache().event(id, "AAMkOcc1").unwrap().unwrap();
+    assert_eq!(occurrence.series.as_deref(), Some("AAMkMaster"));
+    assert!(
+        matches!(occurrence.time, stillpost_model::EventTime::Timed { start, .. } if start.to_string() == "2026-12-14T09:00:00Z")
+    );
+    let holiday = core.cache().event(id, "AAMkHoliday").unwrap().unwrap();
+    assert!(!holiday.busy);
+    assert!(
+        matches!(holiday.time, stillpost_model::EventTime::AllDay { start, end } if start.to_string() == "2026-12-24" && end.to_string() == "2026-12-27")
+    );
+
+    let planner = addon(r#"["calendar:read", "calendar:write"]"#);
+    let call = |method: &'static str, params: serde_json::Value| {
+        let (core, planner) = (&core, &planner);
+        async move { core.addon_call(planner, method, params).await.unwrap() }
+    };
+    let details = serde_json::json!({ "calendar": "AAMkCal", "title": "Standup",
+        "start": "2026-12-14T09:30:00Z", "end": "2026-12-14T09:45:00Z", "timeZone": "Europe/Berlin" });
+    let mut weekly = details.clone();
+    weekly["recurrence"] = serde_json::json!({ "frequency": "weekly", "count": 4 });
+    call(
+        "calendar.create",
+        serde_json::json!({ "account": id.0, "event": weekly }),
+    )
+    .await;
+    // Moving one occurrence half an hour on moves the whole series by as much.
+    call(
+        "calendar.update",
+        serde_json::json!({ "account": id.0, "id": "AAMkOcc1", "event": details, "scope": "series" }),
+    )
+    .await;
+    call(
+        "calendar.update",
+        serde_json::json!({ "account": id.0, "id": "AAMkOcc1", "event": details, "scope": "occurrence" }),
+    )
+    .await;
+    call(
+        "calendar.remove",
+        serde_json::json!({ "account": id.0, "id": "AAMkOcc1", "scope": "series" }),
+    )
+    .await;
+
+    let bodies: Vec<serde_json::Value> = core
+        .http
+        .bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|b| serde_json::from_str(b).unwrap())
+        .collect();
+    let created = &bodies[0];
+    assert_eq!(
+        created["start"],
+        serde_json::json!({ "dateTime": "2026-12-14T10:30:00", "timeZone": "Europe/Berlin" })
+    );
+    assert_eq!(
+        created["recurrence"]["pattern"],
+        serde_json::json!({ "type": "weekly", "interval": 1, "daysOfWeek": ["monday"] })
+    );
+    assert_eq!(created["recurrence"]["range"]["numberOfOccurrences"], 4);
+    assert_eq!(
+        bodies[1]["start"]["dateTime"], "2026-12-07T10:30:00",
+        "the master moved by 30 minutes"
+    );
+    assert!(
+        bodies[1].get("body").is_none(),
+        "an unchanged description keeps the full body"
+    );
+    let writes: Vec<String> = core
+        .http
+        .requests()
+        .into_iter()
+        .map(|(key, _)| key)
+        .filter(|key| !key.starts_with("GET"))
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            format!("POST {GRAPH}/me/calendars/AAMkCal/events"),
+            format!("PATCH {}", event("AAMkMaster")),
+            format!("PATCH {}", event("AAMkOcc1")),
+            format!("DELETE {}", event("AAMkMaster")),
+        ]
+    );
 }
