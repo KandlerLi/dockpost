@@ -69,6 +69,41 @@ export interface EmailUpdate extends EmailRef {
   flagged?: boolean;
 }
 
+export interface Recipient {
+  name?: string | null;
+  email: string;
+}
+
+/** A text message being written. */
+export interface OutgoingMessage {
+  to: Recipient[];
+  cc?: Recipient[];
+  bcc?: Recipient[];
+  subject: string;
+  text: string;
+  /** The email this one answers, for the thread headers. */
+  replyToEmail?: string | null;
+}
+
+/** A draft kept on this device; `saved` once the server has its latest version. */
+export interface Draft {
+  id: string;
+  message: OutgoingMessage;
+  saved: boolean;
+  /** Its copy among the server's emails, if saved. */
+  remoteId: string | null;
+}
+
+/** A message waiting to be sent. A `failed` one was refused and waits for the user. */
+export interface QueuedMessage {
+  id: number;
+  subject: string;
+  to: Recipient[];
+  attempts: number;
+  error: string | null;
+  failed: boolean;
+}
+
 /** An entry in the shell's command palette; `shortcut` is only shown, the view handles it. */
 export interface Command {
   id: string;
@@ -95,6 +130,21 @@ export interface Stillpost {
     allowRemoteContent(ref: EmailRef): Promise<void>;
     /** Moves an email or sets its flags, on the server and in the cache. Needs `mail:write`. */
     update(update: EmailUpdate): Promise<void>;
+    /** The drafts on this device, newest first. Needs `mail:read`. */
+    drafts(account: string): Promise<Draft[]>;
+    /** Keeps a draft here at once and on the server when reachable. Needs `mail:write`. */
+    saveDraft(params: { account: string; draft?: string; message: OutgoingMessage }): Promise<{ id: string }>;
+    discardDraft(params: { account: string; draft: string }): Promise<void>;
+    /**
+     * Sends a draft; `queued` means it waits in the outbox, such as while offline, and goes
+     * out exactly once when the server is back. Needs `mail:send`.
+     */
+    send(params: { account: string; draft: string }): Promise<{ queued: boolean }>;
+    outbox(account: string): Promise<QueuedMessage[]>;
+    /** Tries a refused message again. Needs `mail:send`. */
+    retrySend(params: { account: string; id: number }): Promise<void>;
+    /** Turns a refused message back into a draft. Needs `mail:write`. */
+    editSend(params: { account: string; id: number }): Promise<void>;
   };
   /** Settings of this add-on's own, kept by the core; no other add-on sees them. */
   storage: {
@@ -181,6 +231,13 @@ export function client(port: MessagePort, root?: HTMLElement): Stillpost {
       message: (ref) => call("mail.message", ref),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),
+      drafts: (account) => call("mail.drafts", { account }),
+      saveDraft: (params) => call("mail.saveDraft", params),
+      discardDraft: (params) => call("mail.discardDraft", params),
+      send: (params) => call("mail.send", params),
+      outbox: (account) => call("mail.outbox", { account }),
+      retrySend: (params) => call("mail.retrySend", params),
+      editSend: (params) => call("mail.editSend", params),
     },
     storage: {
       get: (key) => call("storage.get", { key }),

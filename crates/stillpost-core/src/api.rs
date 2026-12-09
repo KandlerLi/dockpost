@@ -10,6 +10,7 @@ use stillpost_model::{AccountId, Address, Email, Mailbox};
 
 use crate::addons::EmailUpdate;
 use crate::http::Transport;
+use crate::outbox::Message;
 use crate::render::{self, Rendered};
 use crate::{Core, Error, oauth};
 
@@ -85,7 +86,50 @@ impl<T: Transport> Core<T> {
                     seen: params.seen,
                     flagged: params.flagged,
                 };
-                self.update_email(&AccountId(params.account), &params.email, update)
+                self.queue_update(&AccountId(params.account), &params.email, update)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "mail.drafts" => {
+                let params: AccountParams = parse(method, params)?;
+                let drafts = self.cache().drafts(&AccountId(params.account))?;
+                to_json(drafts.into_iter().map(|d| {
+                    serde_json::json!({
+                        "id": d.id,
+                        "message": serde_json::from_str::<Value>(&d.message).unwrap_or(Value::Null),
+                        "saved": d.saved,
+                        "remoteId": d.remote_id,
+                    })
+                }))
+            }
+            "mail.saveDraft" => {
+                let params: DraftParams = parse(method, params)?;
+                let id = self
+                    .save_draft(&AccountId(params.account), params.draft, params.message)
+                    .await?;
+                Ok(serde_json::json!({ "id": id }))
+            }
+            "mail.discardDraft" => {
+                let params: DraftRef = parse(method, params)?;
+                self.discard_draft(&AccountId(params.account), &params.draft)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "mail.send" => {
+                let params: DraftRef = parse(method, params)?;
+                let queued = self
+                    .send_draft(&AccountId(params.account), &params.draft)
+                    .await?;
+                Ok(serde_json::json!({ "queued": queued }))
+            }
+            "mail.outbox" => {
+                let params: AccountParams = parse(method, params)?;
+                to_json(self.outbox(&AccountId(params.account))?.into_iter())
+            }
+            "mail.retrySend" | "mail.editSend" => {
+                let params: OutboxRef = parse(method, params)?;
+                let edit = method == "mail.editSend";
+                self.resolve(&AccountId(params.account), params.id, edit)
                     .await?;
                 Ok(Value::Null)
             }
@@ -149,28 +193,6 @@ impl<T: Transport> Core<T> {
         Ok(Some((token, page)))
     }
 
-    /// Changes the email on the server, then in the cache, so views see it at once.
-    async fn update_email(
-        &self,
-        id: &AccountId,
-        email: &str,
-        update: EmailUpdate,
-    ) -> Result<(), Error> {
-        let account = self.account(id)?;
-        let mut provider = self.jmap.start(self.http.clone(), &account).await?;
-        provider.update(email, &update).await?;
-        let mut cache = self.cache();
-        if let Some(mut cached) = cache.email(id, email)? {
-            if let Some(mailboxes) = update.mailboxes {
-                cached.mailboxes = mailboxes;
-            }
-            cached.flags.seen = update.seen.unwrap_or(cached.flags.seen);
-            cached.flags.flagged = update.flagged.unwrap_or(cached.flags.flagged);
-            cache.upsert_emails(&[cached])?;
-        }
-        Ok(())
-    }
-
     /// Keeps `value` under the add-on's `key`; `null` removes it.
     fn store(&self, addon: &str, key: &str, value: &Value) -> Result<(), Error> {
         let invalid = |reason: String| Err(Error::InvalidParams(format!("storage.set: {reason}")));
@@ -206,10 +228,14 @@ impl<T: Transport> Core<T> {
 /// The permission `method` needs: none for an add-on's own storage.
 fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
     Ok(match method {
-        "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" => {
-            Some(Permission::MailRead)
-        }
-        "mail.update" | "mail.allowRemoteContent" => Some(Permission::MailWrite),
+        "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" | "mail.drafts"
+        | "mail.outbox" => Some(Permission::MailRead),
+        "mail.update"
+        | "mail.allowRemoteContent"
+        | "mail.saveDraft"
+        | "mail.discardDraft"
+        | "mail.editSend" => Some(Permission::MailWrite),
+        "mail.send" | "mail.retrySend" => Some(Permission::MailSend),
         "storage.get" | "storage.set" => None,
         _ => return Err(Error::UnknownMethod(method.to_owned())),
     })
@@ -234,6 +260,29 @@ struct AccountParams {
 struct EmailParams {
     account: String,
     email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DraftParams {
+    account: String,
+    #[serde(default)]
+    draft: Option<String>,
+    message: Message,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DraftRef {
+    account: String,
+    draft: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutboxRef {
+    account: String,
+    id: i64,
 }
 
 #[derive(Deserialize)]

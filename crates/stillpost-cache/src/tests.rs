@@ -365,3 +365,54 @@ fn keeps_each_add_on_s_values_apart() {
         Some("3")
     );
 }
+
+#[test]
+fn keeps_drafts_and_knows_when_the_server_copy_is_current() {
+    let cache = cache_with_account();
+    let draft = Draft {
+        id: "d1".to_owned(),
+        account: account_id(),
+        message: "{}".to_owned(),
+        remote_id: None,
+        saved: false,
+        updated_at_ms: 1,
+    };
+    cache.put_draft(&draft).unwrap();
+    cache
+        .put_draft(&Draft {
+            updated_at_ms: 2,
+            ..draft.clone()
+        })
+        .unwrap();
+
+    cache.draft_saved(&account_id(), "d1", 1, "stale").unwrap();
+    let edited = cache.draft(&account_id(), "d1").unwrap().unwrap();
+    cache.draft_saved(&account_id(), "d1", 2, "m2").unwrap();
+    let saved = cache.draft(&account_id(), "d1").unwrap().unwrap();
+
+    assert!(!edited.saved);
+    assert!(saved.saved);
+    assert_eq!(saved.remote_id.as_deref(), Some("m2"));
+    cache.remove_draft(&account_id(), "d1").unwrap();
+    assert!(cache.drafts(&account_id()).unwrap().is_empty());
+}
+
+#[test]
+fn replays_the_outbox_in_order_and_parks_refused_entries() {
+    let cache = cache_with_account();
+    let first = cache.enqueue(&account_id(), "update", "1").unwrap();
+    let second = cache.enqueue(&account_id(), "send", "2").unwrap();
+
+    cache.attempt_failed(second, "refused", true).unwrap();
+    cache.dequeue(first).unwrap();
+    let parked = cache.outbox(&account_id()).unwrap();
+    cache.retry(second).unwrap();
+
+    assert_eq!(parked.len(), 1);
+    assert!(parked[0].failed);
+    assert_eq!(
+        (parked[0].attempts, parked[0].error.as_deref()),
+        (1, Some("refused"))
+    );
+    assert!(!cache.outbox(&account_id()).unwrap()[0].failed);
+}

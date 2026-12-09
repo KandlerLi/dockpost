@@ -40,6 +40,18 @@ impl store::Guest for Test {
         Ok(())
     }
 
+    fn save_draft(_: Account, _: store::Outgoing) -> Result<String, Error> {
+        Ok(String::new())
+    }
+
+    fn submit(_: Account, _: store::Outgoing) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn remove(_: Account, _: String) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn push_url(_: Account) -> Result<Option<String>, Error> {
         Ok(None)
     }

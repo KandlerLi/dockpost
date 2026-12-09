@@ -194,6 +194,12 @@ pub struct SetResponse {
     pub updated: Option<HashMap<String, Value>>,
     #[serde(default)]
     pub not_updated: Option<HashMap<String, SetError>>,
+    #[serde(default)]
+    pub created: Option<HashMap<String, Value>>,
+    #[serde(default)]
+    pub not_created: Option<HashMap<String, SetError>>,
+    #[serde(default)]
+    pub not_destroyed: Option<HashMap<String, SetError>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -207,6 +213,28 @@ impl SetResponse {
     /// Why the server refused to update `id`, if it did.
     pub fn refused(&self, id: &str) -> Option<&SetError> {
         self.not_updated.as_ref()?.get(id)
+    }
+
+    /// The server's ID for the object created as `key`, or why it refused to create it.
+    pub fn created_id(&self, key: &str) -> Result<String, SetError> {
+        if let Some(error) = self.not_created.as_ref().and_then(|n| n.get(key)) {
+            return Err(error.clone());
+        }
+        self.created
+            .as_ref()
+            .and_then(|c| c.get(key)?.get("id")?.as_str().map(str::to_owned))
+            .ok_or_else(|| SetError {
+                kind: "serverFail".to_owned(),
+                description: Some(format!("the server did not report creating {key}")),
+            })
+    }
+
+    /// Why the server refused to destroy `id`; a missing object counts as destroyed.
+    pub fn destroy_refused(&self, id: &str) -> Option<&SetError> {
+        self.not_destroyed
+            .as_ref()?
+            .get(id)
+            .filter(|e| e.kind != "notFound")
     }
 }
 

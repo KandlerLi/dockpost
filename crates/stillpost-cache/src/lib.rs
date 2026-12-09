@@ -18,7 +18,34 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_account_server.sql"),
     include_str!("../migrations/0003_remote_content.sql"),
     include_str!("../migrations/0004_addon_storage.sql"),
+    include_str!("../migrations/0005_outbox.sql"),
 ];
+
+/// A message being written. `message` is the core's JSON; the cache does not read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub id: String,
+    pub account: AccountId,
+    pub message: String,
+    /// Its copy on the server, if one was saved.
+    pub remote_id: Option<String>,
+    /// The server's copy is the latest version.
+    pub saved: bool,
+    pub updated_at_ms: i64,
+}
+
+/// A change or message waiting for the server. `payload` is the core's JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queued {
+    pub id: i64,
+    pub account: AccountId,
+    pub kind: String,
+    pub payload: String,
+    pub attempts: u32,
+    pub error: Option<String>,
+    /// The server refused it; it waits for the user instead of being retried.
+    pub failed: bool,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -149,6 +176,121 @@ impl Cache {
             [addon],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?)
+    }
+
+    pub fn put_draft(&self, draft: &Draft) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO draft (id, account, message, remote_id, saved, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (account, id) DO UPDATE SET message = excluded.message,
+                remote_id = excluded.remote_id, saved = excluded.saved,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                draft.id,
+                draft.account.0,
+                draft.message,
+                draft.remote_id,
+                draft.saved,
+                draft.updated_at_ms
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The account's drafts, most recently changed first.
+    pub fn drafts(&self, account: &AccountId) -> Result<Vec<Draft>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, account, message, remote_id, saved, updated_at_ms FROM draft
+             WHERE account = ?1 ORDER BY updated_at_ms DESC",
+        )?;
+        let rows = statement.query_map([&account.0], |row| {
+            Ok(Draft {
+                id: row.get(0)?,
+                account: AccountId(row.get(1)?),
+                message: row.get(2)?,
+                remote_id: row.get(3)?,
+                saved: row.get(4)?,
+                updated_at_ms: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn draft(&self, account: &AccountId, id: &str) -> Result<Option<Draft>, Error> {
+        Ok(self.drafts(account)?.into_iter().find(|d| d.id == id))
+    }
+
+    /// Records the server copy of a draft, unless the draft changed since `updated_at_ms`.
+    pub fn draft_saved(
+        &self,
+        account: &AccountId,
+        id: &str,
+        updated_at_ms: i64,
+        remote_id: &str,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE draft SET remote_id = ?4, saved = updated_at_ms = ?3
+             WHERE account = ?1 AND id = ?2",
+            params![account.0, id, updated_at_ms, remote_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_draft(&self, account: &AccountId, id: &str) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM draft WHERE account = ?1 AND id = ?2",
+            params![account.0, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn enqueue(&self, account: &AccountId, kind: &str, payload: &str) -> Result<i64, Error> {
+        self.conn.execute(
+            "INSERT INTO outbox (account, kind, payload) VALUES (?1, ?2, ?3)",
+            params![account.0, kind, payload],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Everything waiting for the account's server, oldest first, failed entries included.
+    pub fn outbox(&self, account: &AccountId) -> Result<Vec<Queued>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, account, kind, payload, attempts, error, failed FROM outbox
+             WHERE account = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([&account.0], |row| {
+            Ok(Queued {
+                id: row.get(0)?,
+                account: AccountId(row.get(1)?),
+                kind: row.get(2)?,
+                payload: row.get(3)?,
+                attempts: row.get(4)?,
+                error: row.get(5)?,
+                failed: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn dequeue(&self, id: i64) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Counts a failed attempt; `failed` stops retries until [`Cache::retry`].
+    pub fn attempt_failed(&self, id: i64, error: &str, failed: bool) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE outbox SET attempts = attempts + 1, error = ?2, failed = ?3 WHERE id = ?1",
+            params![id, error, failed],
+        )?;
+        Ok(())
+    }
+
+    pub fn retry(&self, id: i64) -> Result<(), Error> {
+        self.conn
+            .execute("UPDATE outbox SET failed = 0 WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     pub fn sync_state(

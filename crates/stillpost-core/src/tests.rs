@@ -62,8 +62,13 @@ impl FakeServer {
 }
 
 impl Transport for FakeServer {
+    /// A route answering status 0 stands for a connection lost before the answer came.
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
-        Ok(self.respond(request))
+        let response = self.respond(request);
+        if response.status == 0 {
+            return Err(HttpError("connection reset".to_owned()));
+        }
+        Ok(response)
     }
 
     async fn listen(
@@ -1061,6 +1066,199 @@ async fn add_ons_keep_settings_of_their_own_without_any_permission() {
     );
 }
 
+/// What sending needs to know first: the drafts and sent folders, and an identity.
+fn compose_context() -> String {
+    jmap(&[
+        serde_json::json!(["Mailbox/get", { "accountId": "A13824", "state": "m1", "notFound": [], "list": [
+            { "id": "drafts-id", "name": "Drafts", "parentId": null, "role": "drafts", "sortOrder": 0,
+              "totalEmails": 0, "unreadEmails": 0, "totalThreads": 0, "unreadThreads": 0 },
+            { "id": "sent-id", "name": "Sent", "parentId": null, "role": "sent", "sortOrder": 0,
+              "totalEmails": 0, "unreadEmails": 0, "totalThreads": 0, "unreadThreads": 0 }
+        ] }]),
+        serde_json::json!(["Identity/get", { "accountId": "A13824", "state": "i1", "notFound": [],
+            "list": [{ "id": "identity-id", "name": "Jane", "email": "jane@example.com" }] }]),
+    ])
+}
+
+/// The answer to looking up a message by its `Message-ID`.
+fn found(emails: serde_json::Value) -> String {
+    jmap(&[
+        serde_json::json!(["Email/query", { "accountId": "A13824", "queryState": "q", "canCalculateChanges": false,
+            "position": 0, "ids": [], "total": 0 }]),
+        serde_json::json!(["Email/get", { "accountId": "A13824", "state": "s", "notFound": [], "list": emails }]),
+    ])
+}
+
+fn created(key: &str, id: &str) -> serde_json::Value {
+    serde_json::json!({ key: { "id": id } })
+}
+
+fn draft_message() -> serde_json::Value {
+    serde_json::json!({ "to": [{ "email": "joe@example.com" }], "subject": "Hi", "text": "Hello Joe" })
+}
+
+fn submissions(server: &FakeServer) -> usize {
+    let bodies = server.bodies.lock().unwrap();
+    bodies
+        .iter()
+        .filter(|b| b.contains("EmailSubmission/set"))
+        .count()
+}
+
+#[tokio::test]
+async fn a_message_sent_while_the_answer_is_lost_goes_out_exactly_once() {
+    let server = server("sync.example.com")
+        .route(API, 200, None, &compose_context())
+        .route(API, 200, None, &found(serde_json::json!([])))
+        .route(API, 0, None, "")
+        .route(API, 200, None, &compose_context())
+        .route(
+            API,
+            200,
+            None,
+            &found(serde_json::json!([{ "id": "m1", "keywords": { "$seen": true } }])),
+        );
+    let (core, id) = synced_account(server).await;
+    let writer = addon(r#"["mail:write", "mail:send"]"#);
+    // Marked as saved, so the flush only sends and needs no answers for saving drafts.
+    core.cache()
+        .put_draft(&stillpost_cache::Draft {
+            id: "d1".to_owned(),
+            account: id.clone(),
+            message: draft_message().to_string(),
+            remote_id: None,
+            saved: true,
+            updated_at_ms: 1,
+        })
+        .unwrap();
+
+    let first = core
+        .addon_call(
+            &writer,
+            "mail.send",
+            serde_json::json!({ "account": id.0, "draft": "d1" }),
+        )
+        .await
+        .unwrap();
+    let waiting = core.outbox(&id).unwrap();
+    let refusals = core.flush(&id).await.unwrap();
+
+    assert_eq!(first["queued"], true);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].attempts, 1);
+    assert!(refusals.is_empty());
+    assert!(core.outbox(&id).unwrap().is_empty());
+    assert!(core.cache().drafts(&id).unwrap().is_empty());
+    assert_eq!(
+        submissions(&core.http),
+        1,
+        "the retry found the message and did not send it again"
+    );
+}
+
+#[tokio::test]
+async fn a_draft_changed_elsewhere_keeps_both_versions() {
+    let first_save = jmap(&[serde_json::json!(["Email/set", {
+        "accountId": "A13824", "oldState": "1", "newState": "2", "created": created("new", "m1")
+    }])]);
+    let conflicting_save = jmap(&[serde_json::json!(["Email/set", {
+        "accountId": "A13824", "oldState": "3", "newState": "4", "created": created("new", "m2"),
+        "notDestroyed": { "m1": { "type": "notFound" } }
+    }])]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &compose_context())
+        .route(API, 200, None, &first_save)
+        .route(API, 200, None, &compose_context())
+        .route(API, 200, None, &conflicting_save);
+    let (core, id) = synced_account(server).await;
+    let writer = addon(r#"["mail:write"]"#);
+
+    let saved = core
+        .addon_call(
+            &writer,
+            "mail.saveDraft",
+            serde_json::json!({ "account": id.0, "message": draft_message() }),
+        )
+        .await
+        .unwrap();
+    let draft = saved["id"].as_str().unwrap();
+    core.addon_call(
+        &writer,
+        "mail.saveDraft",
+        serde_json::json!({ "account": id.0, "draft": draft, "message": { "subject": "Edited", "to": [] } }),
+    )
+    .await
+    .unwrap();
+
+    let kept = core.cache().draft(&id, draft).unwrap().unwrap();
+    assert!(kept.saved);
+    assert_eq!(kept.remote_id.as_deref(), Some("m2"));
+    assert!(kept.message.contains("Edited"));
+    let bodies = core.http.bodies.lock().unwrap();
+    assert!(bodies.last().unwrap().contains(r#""destroy":["m1"]"#));
+}
+
+#[tokio::test]
+async fn a_refused_message_waits_in_the_outbox_until_the_user_edits_it() {
+    let refused = jmap(&[
+        serde_json::json!(["Email/set", { "accountId": "A13824", "oldState": "1", "newState": "2",
+            "created": created("new", "m1") }]),
+        serde_json::json!(["EmailSubmission/set", { "accountId": "A13824", "oldState": "1", "newState": "1",
+            "notCreated": { "send": { "type": "forbiddenToSend", "description": "quota" } } }]),
+    ]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &compose_context())
+        .route(API, 200, None, &found(serde_json::json!([])))
+        .route(API, 200, None, &refused)
+        .route(API, 200, None, &compose_context())
+        .route(API, 200, None, &jmap(&[serde_json::json!(["Email/set", {
+            "accountId": "A13824", "oldState": "2", "newState": "3", "created": created("new", "m2")
+        }])]));
+    let (core, id) = synced_account(server).await;
+    let sender = addon(r#"["mail:read", "mail:write", "mail:send"]"#);
+    core.cache()
+        .put_draft(&stillpost_cache::Draft {
+            id: "d1".to_owned(),
+            account: id.clone(),
+            message: draft_message().to_string(),
+            remote_id: None,
+            saved: true,
+            updated_at_ms: 1,
+        })
+        .unwrap();
+
+    let error = core
+        .addon_call(
+            &sender,
+            "mail.send",
+            serde_json::json!({ "account": id.0, "draft": "d1" }),
+        )
+        .await
+        .unwrap_err();
+    let outbox = core
+        .addon_call(
+            &sender,
+            "mail.outbox",
+            serde_json::json!({ "account": id.0 }),
+        )
+        .await
+        .unwrap();
+    core.addon_call(
+        &sender,
+        "mail.editSend",
+        serde_json::json!({ "account": id.0, "id": outbox[0]["id"] }),
+    )
+    .await
+    .unwrap();
+
+    assert!(error.to_string().contains("forbiddenToSend"), "{error}");
+    assert_eq!(outbox[0]["failed"], true);
+    assert_eq!(outbox[0]["subject"], "Hi");
+    assert!(core.outbox(&id).unwrap().is_empty());
+    let drafts = core.cache().drafts(&id).unwrap();
+    assert!(drafts[0].message.contains("Hello Joe"));
+}
+
 const TEST_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_TEST_PROVIDER"));
 
 /// The misbehaving test provider under tight limits, and an account it serves as `remote_id`.
@@ -1144,7 +1342,7 @@ async fn hands_no_oversized_response_to_a_provider() {
     let error = core.sync_account(&account.id).await.unwrap_err();
 
     assert!(
-        matches!(&error, Error::Provider(reason) if reason.contains("larger than 64 MiB")),
+        matches!(&error, Error::NotPermitted(reason) if reason.contains("larger than 64 MiB")),
         "{error}"
     );
 }

@@ -9,6 +9,7 @@ mod addons;
 mod api;
 mod http;
 mod oauth;
+mod outbox;
 pub mod render;
 mod secrets;
 mod sync;
@@ -63,6 +64,8 @@ pub enum Error {
     Cache(#[from] stillpost_cache::Error),
     #[error("unexpected server response: {0}")]
     Jmap(#[from] stillpost_jmap::Error),
+    #[error("the server is unreachable: {0}")]
+    Unreachable(String),
     #[error("{0}")]
     NotPermitted(String),
     /// The provider add-on reported a failure.
@@ -99,6 +102,8 @@ pub struct Core<T: Transport> {
     jmap: addons::Provider<T>,
     /// Rendered messages by the unguessable token in their URL, newest last.
     pages: Mutex<VecDeque<(String, render::Rendered)>>,
+    /// One outbox replay at a time, so nothing is sent or changed twice.
+    flushing: tokio::sync::Mutex<()>,
 }
 
 impl<T: Transport> Core<T> {
@@ -109,6 +114,7 @@ impl<T: Transport> Core<T> {
             http: Arc::new(http),
             jmap: addons::Provider::jmap()?,
             pages: Mutex::default(),
+            flushing: tokio::sync::Mutex::default(),
         })
     }
 

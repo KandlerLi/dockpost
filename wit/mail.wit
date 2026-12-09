@@ -22,7 +22,7 @@ interface http {
     }
 
     variant error {
-        /// The URL is outside what this add-on may reach.
+        /// The request is outside what this add-on may do: its URL, or the size of the answer.
         not-permitted(string),
         /// The request did not complete.
         failed(string),
@@ -122,11 +122,31 @@ interface store {
         flagged: option<bool>,
     }
 
+    /// A message to save as a draft or to send. Text only for now.
+    record outgoing {
+        /// Without angle brackets. Sending is idempotent by it: a retry never sends twice.
+        message-id: string,
+        /// `none` sends from the account's first identity.
+        %from: option<address>,
+        to: list<address>,
+        cc: list<address>,
+        bcc: list<address>,
+        subject: string,
+        text: string,
+        /// The email this one answers, for its `In-Reply-To` and `References`.
+        reply-to-email: option<string>,
+        /// The server draft this message replaces; removed once it is saved or sent.
+        draft: option<string>,
+    }
+
     variant error {
         /// The server rejected the account's credentials.
         unauthorized,
         /// The provider tried to reach a URL it may not.
         not-permitted(string),
+        /// The server could not be reached or failed; the same call may succeed later.
+        unreachable(string),
+        /// The server refused the call; repeating it will not help.
         failed(string),
     }
 
@@ -138,6 +158,16 @@ interface store {
 
     /// Changes one email on the server.
     update: func(account: account, email: string, update: email-update) -> result<_, error>;
+
+    /// Saves a draft and returns its email ID. A missing `draft` to replace is not an
+    /// error: another device changed it, and both versions stay.
+    save-draft: func(account: account, message: outgoing) -> result<string, error>;
+
+    /// Sends a message, unless one with its `message-id` was already sent.
+    submit: func(account: account, message: outgoing) -> result<_, error>;
+
+    /// Removes an email for good, such as a discarded draft. A missing email is not an error.
+    remove: func(account: account, email: string) -> result<_, error>;
 
     /// A server-sent events URL that announces changes, if the server has one.
     push-url: func(account: account) -> result<option<string>, error>;

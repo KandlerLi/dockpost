@@ -29,6 +29,8 @@ pub struct SyncReport {
 impl<T: Transport> Core<T> {
     /// Brings the cached mailboxes and emails of an account up to date.
     pub async fn sync_account(&self, id: &AccountId) -> Result<SyncReport, Error> {
+        // Local changes first, so the server's answer already includes them.
+        self.flush(id).await?;
         let account = self.account(id)?;
         let mut provider = self.jmap.start(self.http.clone(), &account).await?;
         let mut report = SyncReport::default();

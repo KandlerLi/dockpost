@@ -454,6 +454,26 @@ connection. For JMAP it works like this:
 The window reads only the cache and hears from the watcher when an account
 has synced or failed to.
 
+**Outbox.** Every local change waits in the cache's outbox until the server
+has it. That covers flags, moves, removed drafts and messages to send.
+Drafts are kept in the cache first and saved to the server when it is
+reachable. A change shows in the cache at once. The core replays the outbox
+in order: when a view makes a change, and before every sync, so the server's
+answer already includes it. Errors come in two kinds:
+
+- The server cannot be reached, or fails (`unreachable`, HTTP 5xx, an
+  expired token). Replay stops, the entry stays, and the next sync retries.
+- The server refuses. A flag or move is dropped and the cached email
+  restored, so the server wins. A refused message is never dropped: it waits
+  as failed until the user retries it or turns it back into a draft.
+
+Sending is idempotent: the core gives each message a `Message-ID` when it
+enters the outbox. Before sending, the provider looks for that ID on the
+server. If an earlier attempt got further than its answer did, the message
+is either already sent or only needs submitting. A draft changed on another
+device keeps both versions: JMAP emails are immutable, so saving creates a
+new one, and a replaced draft that is already gone is not an error.
+
 ### Hard to retrofit
 
 These go into the first version, because adding them later means redesigning

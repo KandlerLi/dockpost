@@ -1,9 +1,21 @@
 <script lang="ts">
   import { Button, Toast } from "@stillpost/components";
-  import type { Account, Command, Email, EmailRef, Mailbox, RenderedMessage, Stillpost } from "@stillpost/sdk";
+  import type {
+    Account,
+    Command,
+    Draft,
+    Email,
+    EmailRef,
+    Mailbox,
+    OutgoingMessage,
+    QueuedMessage,
+    RenderedMessage,
+    Stillpost,
+  } from "@stillpost/sdk";
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
 
+  import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
 
   let { stillpost }: { stillpost: Stillpost } = $props();
@@ -16,6 +28,9 @@
   let message: RenderedMessage | null = $state(null);
   let error: string | null = $state(null);
   let focus = $state(false);
+  let drafts: Draft[] = $state([]);
+  let outbox: QueuedMessage[] = $state([]);
+  let composing: { account: string; draft?: string; message: OutgoingMessage } | null = $state(null);
   let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -28,7 +43,11 @@
       for (const account of accounts) {
         folders[account.id] = await stillpost.mail.mailboxes(account.id);
       }
-      if (open) emails = await stillpost.mail.emails({ ...open, limit: 100 });
+      if (open) {
+        emails = await stillpost.mail.emails({ ...open, limit: 100 });
+        drafts = await stillpost.mail.drafts(open.account);
+        outbox = await stillpost.mail.outbox(open.account);
+      }
       error = null;
     } catch (e) {
       error = describe(e);
@@ -141,7 +160,49 @@
     }
   }
 
+  const role = () => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.role : null);
+  const localDraftIds = $derived(new Set(drafts.map((d) => d.remoteId)));
+  const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(e.id)) : emails);
+
+  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, draft?: string) {
+    const account = open?.account ?? accounts[0]?.id;
+    if (account) composing = { account, draft, message };
+  }
+
+  function reply() {
+    if (!reading) return;
+    const subject = /^re:/i.test(reading.subject) ? reading.subject : `Re: ${reading.subject}`;
+    compose({ to: reading.from, subject, text: "", replyToEmail: reading.id });
+  }
+
+  function composed(result: { sent?: boolean; queued?: boolean; discarded?: boolean }) {
+    composing = null;
+    notify(
+      result.queued
+        ? "Waiting in the outbox; it goes out when the server is back"
+        : result.sent
+          ? "Sent"
+          : result.discarded
+            ? "Draft discarded"
+            : "Draft saved",
+    );
+    void load();
+  }
+
+  async function resolve(entry: QueuedMessage, edit: boolean) {
+    if (!open) return;
+    try {
+      if (edit) await stillpost.mail.editSend({ account: open.account, id: entry.id });
+      else await stillpost.mail.retrySend({ account: open.account, id: entry.id });
+    } catch (e) {
+      error = describe(e);
+    }
+    await load();
+  }
+
   const actions: Record<string, { title: string; key: string; run: () => unknown }> = {
+    compose: { title: "New message", key: "C", run: () => compose() },
+    reply: { title: "Reply", key: "R", run: reply },
     next: { title: "Next message", key: "J", run: () => step(1) },
     previous: { title: "Previous message", key: "K", run: () => step(-1) },
     archive: { title: "Archive message", key: "E", run: archive },
@@ -154,7 +215,7 @@
   for (const [id, action] of Object.entries(actions)) keys[action.key.toLowerCase()] = id;
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || composing) return;
     if (event.key === "Escape" && focus) {
       focus = false;
       return;
@@ -189,9 +250,38 @@
 
   <section class="list" aria-label="Messages">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if open && emails.length === 0}<p class="muted">No messages.</p>{/if}
+    {#each outbox as entry (entry.id)}
+      <div class="outbox" class:failed={entry.failed} role="status">
+        {#if entry.failed}
+          <span><strong>Not sent:</strong> {entry.subject || "(no subject)"} · {entry.error}</span>
+          <span class="actions">
+            <Button onclick={() => resolve(entry, false)}>Retry</Button>
+            <Button onclick={() => resolve(entry, true)}>Edit</Button>
+          </span>
+        {:else}
+          <span><strong>Waiting to send:</strong> {entry.subject || "(no subject)"}</span>
+        {/if}
+      </div>
+    {/each}
+    {#if role() === "drafts"}
+      <ul aria-label="Drafts on this device">
+        {#each drafts as draft (draft.id)}
+          <li>
+            <button onclick={() => compose(draft.message, draft.id)}>
+              <span class="row">
+                <span class="from">To {draft.message.to.map((r) => r.name || r.email).join(", ") || "(nobody yet)"}</span>
+                <time>{draft.saved ? "" : "Not on the server yet"}</time>
+              </span>
+              <span class="subject">{draft.message.subject || "(no subject)"}</span>
+              <span class="preview">{draft.message.text}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">No messages.</p>{/if}
     <ul>
-      {#each emails as email (email.id)}
+      {#each listed as email (email.id)}
         <li id="m-{email.id}" out:slide={{ duration: motion ? 180 : 0 }}>
           <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)}>
             <span class="row">
@@ -207,13 +297,18 @@
   </section>
 
   <article aria-label="Message">
-    {#if reading}
+    {#if composing}
+      {#key composing}
+        <Compose {stillpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
+      {/key}
+    {:else if reading}
       <header>
         <div>
           <h1>{reading.subject || "(no subject)"}</h1>
           <p class="muted">{sender(reading)} · {when(reading.receivedAt)}</p>
         </div>
         <div class="tools">
+          <Button variant="quiet" onclick={reply} title="Reply (R)">Reply</Button>
           <Button variant="quiet" onclick={archive} title="Archive (E)">Archive</Button>
           <Button variant="quiet" onclick={() => (focus = !focus)} title="Focus mode (F)">
             {focus ? "Exit focus" : "Focus"}
@@ -230,7 +325,7 @@
         <iframe src={message.url} title="Message body" sandbox="" referrerpolicy="no-referrer"></iframe>
       {/if}
     {:else}
-      <p class="muted empty">Select a message to read it. <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>E</kbd> archives.</p>
+      <p class="muted empty">Select a message to read it. <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>E</kbd> archives, <kbd>C</kbd> writes a new message.</p>
     {/if}
   </article>
 </div>
@@ -345,6 +440,24 @@
   }
   header p {
     margin: 0;
+  }
+  .outbox {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 13px;
+  }
+  .outbox.failed strong {
+    color: #c2362f;
+  }
+  .outbox .actions {
+    display: flex;
+    gap: 4px;
+    flex: none;
   }
   .banner {
     margin: 0;

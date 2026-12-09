@@ -25,7 +25,7 @@ mod bindings {
     });
 }
 
-use bindings::exports::stillpost::mail::store;
+pub(crate) use bindings::exports::stillpost::mail::store;
 use bindings::stillpost::mail::http;
 
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
@@ -258,7 +258,7 @@ pub(crate) struct Instance<T: Transport> {
     limits: Limits,
 }
 
-pub(crate) use store::{Changes, EmailUpdate, MessageBody, States};
+pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 
 impl<T: Transport> Instance<T> {
     pub(crate) async fn sync(&mut self, states: &States) -> Result<Changes, Error> {
@@ -298,6 +298,27 @@ impl<T: Transport> Instance<T> {
         Ok(within(self.limits, call).await??)
     }
 
+    pub(crate) async fn save_draft(&mut self, message: &Outgoing) -> Result<String, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_save_draft(&mut self.store, &self.account, message);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn submit(&mut self, message: &Outgoing) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_submit(&mut self.store, &self.account, message);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn remove(&mut self, email: &str) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.stillpost_mail_store();
+        let call = store.call_remove(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
+    }
+
     /// The `Authorization` header for a request the core makes on the add-on's behalf.
     pub(crate) fn authorization(&self, url: &Url) -> Result<Option<String>, Error> {
         let state = self.store.data();
@@ -313,6 +334,7 @@ impl From<store::Error> for Error {
         match error {
             store::Error::Unauthorized => Error::Unauthorized,
             store::Error::NotPermitted(reason) => Error::NotPermitted(reason),
+            store::Error::Unreachable(reason) => Error::Unreachable(reason),
             store::Error::Failed(reason) => Error::Provider(reason),
         }
     }
@@ -407,7 +429,7 @@ impl<T: Transport> http::Host for HostState<T> {
             response = self.forward(&request, &url, &access).await?;
         }
         if response.body.len() > MAX_RESPONSE {
-            return Err(http::Error::Failed(format!(
+            return Err(http::Error::NotPermitted(format!(
                 "the response from {url} is larger than {} MiB",
                 MAX_RESPONSE >> 20
             )));
