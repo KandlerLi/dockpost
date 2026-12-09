@@ -54,6 +54,8 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("the cache has schema version {found}, newer than this build's {supported}")]
     NewerSchema { found: usize, supported: usize },
+    #[error("cannot replace the cache file: {0}")]
+    Io(String),
 }
 
 pub struct Cache {
@@ -61,8 +63,22 @@ pub struct Cache {
 }
 
 impl Cache {
-    pub fn open(path: &Path) -> Result<Self, Error> {
-        let conn = Connection::open(path)?;
+    /// Opens the cache at `path`, encrypted with `key`. A cache from before encryption is
+    /// encrypted in place; one that `key` cannot open, because the key was lost, is
+    /// replaced by an empty cache, which syncs again.
+    pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, Error> {
+        let key = format!("x'{}'", hex(key));
+        let conn = match open_encrypted(path, &key) {
+            Ok(conn) => conn,
+            Err(_) if readable(Connection::open(path)?).is_ok() => {
+                encrypt(path, &key)?;
+                open_encrypted(path, &key)?
+            }
+            Err(_) => {
+                remove(path)?;
+                open_encrypted(path, &key)?
+            }
+        };
         conn.pragma_update(None, "journal_mode", "WAL")?;
         Self::init(conn)
     }
@@ -597,6 +613,58 @@ impl Cache {
         }
         Ok(email)
     }
+}
+
+fn open_encrypted(path: &Path, key: &str) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "key", key)?;
+    readable(conn)
+}
+
+/// The connection, if its database can be read: a wrong key fails here, not on open.
+fn readable(conn: Connection) -> rusqlite::Result<Connection> {
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
+    Ok(conn)
+}
+
+/// Copies a plain cache into an encrypted file, then puts that in its place.
+fn encrypt(path: &Path, key: &str) -> Result<(), Error> {
+    let encrypted = path.with_extension("encrypting");
+    remove(&encrypted)?;
+    let plain = Connection::open(path)?;
+    let version = schema_version(&plain)?;
+    plain.execute(
+        "ATTACH DATABASE ?1 AS encrypted KEY ?2",
+        params![encrypted.to_string_lossy(), key],
+    )?;
+    plain.query_row("SELECT sqlcipher_export('encrypted')", [], |_| Ok(()))?;
+    plain.pragma_update(Some("encrypted"), "user_version", version)?;
+    plain.execute_batch("DETACH DATABASE encrypted")?;
+    plain.close().map_err(|(_, e)| e)?;
+    remove(path)?;
+    std::fs::rename(&encrypted, path).map_err(io)?;
+    Ok(())
+}
+
+/// Deletes a database with its write-ahead log, which would otherwise apply to the next.
+fn remove(path: &Path) -> Result<(), Error> {
+    for suffix in ["", "-wal", "-shm"] {
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn io(error: std::io::Error) -> Error {
+    Error::Io(error.to_string())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn schema_version(conn: &Connection) -> Result<usize, Error> {

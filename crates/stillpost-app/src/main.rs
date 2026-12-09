@@ -316,7 +316,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     use_os_keychain()?;
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
-    let cache = Cache::open(&dir.join("cache.db"))?;
+    let cache = Cache::open(&dir.join("cache.db"), &stillpost_core::cache_key()?)?;
     let core = Core::new(cache, ReqwestTransport::new()?)?;
     let accounts = core.accounts()?;
     app.manage(core);

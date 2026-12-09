@@ -16,6 +16,8 @@ allow = [
     "MPL-2.0",
     "Zlib",
 ]
+# SQLCipher's sources: SQLite's public-domain blessing and libtomcrypt's WTFPL, both permissive.
+exceptions = [{ crate = "sqlcipher-src", allow = ["blessing", "WTFPL"] }]
 
 [bans]
 multiple-versions = "warn"

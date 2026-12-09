@@ -148,7 +148,7 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
     let dir = std::env::temp_dir().join(format!("stillpost-core-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let core = Core::new(
-        Cache::open(&dir.join("cache.db")).unwrap(),
+        Cache::open(&dir.join("cache.db"), &cache_key().unwrap()).unwrap(),
         server("add.example.com"),
     )
     .unwrap();
@@ -1512,4 +1512,14 @@ async fn a_provider_signs_in_to_a_service_that_is_not_mail() {
         core.sync_account(&account.id).await,
         Err(Error::Addon(reason)) if reason.contains("serves no mail")
     ));
+}
+
+#[test]
+fn the_cache_key_is_created_once_and_kept_in_the_keychain() {
+    mock_keychain();
+
+    let key = cache_key().unwrap();
+
+    assert_eq!(cache_key().unwrap(), key);
+    assert_ne!(key, [0; 32]);
 }

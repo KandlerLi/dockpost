@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use keyring_core::Entry;
 use serde::{Deserialize, Serialize};
 use stillpost_model::AccountId;
@@ -91,6 +93,29 @@ pub(crate) fn delete(account: &AccountId) -> Result<(), Error> {
         Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.into()),
     }
+}
+
+/// The keychain entry of the cache's key; account IDs always contain a colon, so no
+/// account's entry has this name.
+const CACHE_KEY: &str = "cache-key";
+
+/// The key the local cache is encrypted with, created on first use.
+pub fn cache_key() -> Result<[u8; 32], Error> {
+    let entry = Entry::new(SERVICE, CACHE_KEY)?;
+    let stored = match entry.get_password() {
+        Err(keyring_core::Error::NoEntry) => None,
+        other => Some(other?),
+    };
+    if let Some(key) = stored
+        .and_then(|s| URL_SAFE_NO_PAD.decode(s).ok())
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+    {
+        return Ok(key);
+    }
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).map_err(|e| Error::Keychain(format!("no randomness: {e}")))?;
+    entry.set_password(&URL_SAFE_NO_PAD.encode(key))?;
+    Ok(key)
 }
 
 #[cfg(test)]

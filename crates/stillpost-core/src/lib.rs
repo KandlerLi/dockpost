@@ -26,7 +26,7 @@ use url::{Host, Url};
 pub use discovery::{AccountProvider, Service};
 pub use error_info::ErrorInfo;
 pub use http::{Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
-pub use secrets::{Credentials, Secret};
+pub use secrets::{Credentials, Secret, cache_key};
 pub use sync::SyncReport;
 
 const MAX_REDIRECTS: usize = 5;

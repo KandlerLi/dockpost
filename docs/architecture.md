@@ -113,7 +113,7 @@ no add-on touches the keychain, the cache file or the network directly.
   interfaces ([ADR 3](decisions/0003-wasmtime-component-model-for-add-on-logic.md)),
   so providers and background logic run identically on every platform and in
   a sandbox.
-- **Storage:** SQLite, optionally encrypted with SQLCipher.
+- **Storage:** SQLite, encrypted with SQLCipher.
 
 **Core services**
 
@@ -361,7 +361,7 @@ every privileged action.
 | Malicious email | Run code, spoof the UI, track the reader, phish credentials, deliver malware | Sandboxed rendering, remote content blocked, link and sender checks, attachment rules |
 | Malicious or compromised add-on | Read mail, steal tokens, exfiltrate data | WASM and iframe sandbox, manifest permissions, network allowlist, no token access, consent on permission changes |
 | Network attacker | Read or modify traffic | TLS only with full certificate validation, no plaintext fallback |
-| Stolen or shared device | Read the local mail cache or reuse tokens | OS keychain, optional SQLCipher cache, token revocation on account removal |
+| Stolen or shared device | Read the local mail cache or reuse tokens | OS keychain, SQLCipher-encrypted cache, token revocation on account removal |
 | Supply chain | Ship malicious code through a dependency or a fake update | Few dependencies, audits in CI, lockfiles, signed releases and updates, SBOM |
 
 ### Rendering messages
@@ -412,8 +412,11 @@ refuses. The view loads the page in a nested iframe with `sandbox=""`.
 - Add-ons never receive a token. The core performs authenticated requests for
   providers.
 - Removing an account revokes its tokens and deletes its local cache.
-- The local cache can be encrypted with SQLCipher; the key is kept in the
-  keychain.
+- The local cache is always encrypted with SQLCipher, under a random key
+  created on first start and kept in the keychain. There is no setting: it
+  costs little and protects every user. A cache from before encryption is
+  encrypted in place. If the key is lost, the cache starts empty: accounts
+  are added again and their mail syncs anew.
 - Logs contain no message content or addresses unless debug logging is
   switched on explicitly.
 
@@ -514,7 +517,7 @@ the core:
 2. Token handling only in the core, through the OS keychain.
 3. Add-on permission model and sandbox, including consent on permission
    changes.
-4. Offline-first sync with an encryptable local cache.
+4. Offline-first sync with an encrypted local cache.
 5. Signed releases and updates.
 6. Extension points in the rendering pipeline for encryption add-ons.
 
@@ -541,5 +544,4 @@ real test of the add-on API.
   server version.
 - Whether trusted first-party add-ons may render in the shell's DOM for speed,
   or every add-on UI always runs in an iframe.
-- Local cache encryption on by default or opt-in.
 - Who operates the registry and holds the signing keys.

@@ -96,11 +96,11 @@ fn migrates_an_empty_database_and_reopens_it() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("cache.db");
 
-    let cache = Cache::open(&path).unwrap();
+    let cache = Cache::open(&path, &KEY).unwrap();
     assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
     drop(cache);
     assert_eq!(
-        Cache::open(&path).unwrap().schema_version().unwrap(),
+        Cache::open(&path, &KEY).unwrap().schema_version().unwrap(),
         MIGRATIONS.len()
     );
 
@@ -456,4 +456,67 @@ fn replays_the_outbox_in_order_and_parks_refused_entries() {
         (1, Some("refused"))
     );
     assert!(!cache.outbox(&account_id()).unwrap()[0].failed);
+}
+
+const KEY: [u8; 32] = [7; 32];
+
+fn temp_path(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("stillpost-cache-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cache.db");
+    remove(&path).unwrap();
+    path
+}
+
+fn file_contains(path: &Path, needle: &str) -> bool {
+    let bytes = std::fs::read(path).unwrap();
+    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn the_cache_file_is_unreadable_without_its_key() {
+    let path = temp_path("encrypted");
+    let mut cache = Cache::open(&path, &KEY).unwrap();
+    cache.upsert_account(&account()).unwrap();
+    cache
+        .conn
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    drop(cache);
+
+    assert!(!file_contains(&path, "jane@example.com"));
+    assert!(readable(Connection::open(&path).unwrap()).is_err());
+    assert_eq!(
+        Cache::open(&path, &KEY).unwrap().accounts().unwrap(),
+        [account()]
+    );
+}
+
+#[test]
+fn a_plain_cache_is_encrypted_and_keeps_its_contents() {
+    let path = temp_path("plain");
+    let mut plain = Cache::init(Connection::open(&path).unwrap()).unwrap();
+    plain.upsert_account(&account()).unwrap();
+    drop(plain);
+    assert!(file_contains(&path, "jane@example.com"));
+
+    let cache = Cache::open(&path, &KEY).unwrap();
+
+    assert_eq!(cache.accounts().unwrap(), [account()]);
+    assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
+    drop(cache);
+    assert!(!file_contains(&path, "jane@example.com"));
+}
+
+#[test]
+fn a_lost_key_starts_an_empty_cache() {
+    let path = temp_path("lost");
+    let mut cache = Cache::open(&path, &KEY).unwrap();
+    cache.upsert_account(&account()).unwrap();
+    drop(cache);
+
+    let cache = Cache::open(&path, &[8; 32]).unwrap();
+
+    assert!(cache.accounts().unwrap().is_empty());
+    assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
 }
