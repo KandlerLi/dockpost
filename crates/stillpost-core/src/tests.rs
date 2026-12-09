@@ -2260,3 +2260,36 @@ async fn calendars_need_their_permissions_and_a_sane_range() {
     assert!(matches!(too_long, Err(Error::InvalidParams(_))));
     assert_eq!(core.cache().calendars(&account.id).unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a_server_offering_calendars_its_provider_cannot_serve_still_syncs_mail() {
+    let host = "groupware.example.com";
+    let session = session(host).replace(
+        r#""accountCapabilities":{"urn:ietf:params:jmap:mail":{}}"#,
+        r#""accountCapabilities":{"urn:ietf:params:jmap:mail":{},"urn:ietf:params:jmap:calendars":{}}"#,
+    );
+    assert!(session.contains("calendars"), "{session}");
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id"]),
+        query(&[]),
+        emails("s1", &[]),
+    ]);
+    let server = FakeServer::default()
+        .route(
+            &format!("GET https://{host}/.well-known/jmap"),
+            200,
+            None,
+            &session,
+        )
+        .route(&format!("POST https://{host}/jmap/"), 200, None, &first);
+    let core = core(server);
+    let account = core
+        .add_account(JMAP, host, "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+
+    let report = core.sync_account(&account.id).await.unwrap();
+
+    assert!(account.uses("calendar.store"));
+    assert_eq!(report.mailboxes, 1);
+}

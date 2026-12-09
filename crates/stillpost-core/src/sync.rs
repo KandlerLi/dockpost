@@ -49,7 +49,9 @@ impl<T: Transport> Core<T> {
     /// Brings the cached mail and calendars of an account up to date, as far as it uses them.
     pub async fn sync_account(&self, id: &AccountId) -> Result<SyncReport, Error> {
         let account = self.account(id)?;
-        let calendars = account.uses("calendar.store");
+        // A server may offer calendars before its provider add-on can serve them.
+        let calendars =
+            account.uses("calendar.store") && self.provider(&account.provider)?.serves_calendars();
         let mut report = if account.uses("mail.store") || !calendars {
             self.sync_mail(&account).await?
         } else {

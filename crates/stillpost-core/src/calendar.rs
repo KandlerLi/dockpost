@@ -81,12 +81,16 @@ impl<T: Transport> Core<T> {
             .accounts()?
             .into_iter()
             .filter(|a| a.uses(CALENDARS))
+            .filter(|a| {
+                self.provider(&a.provider)
+                    .is_ok_and(|p| p.serves_calendars())
+            })
             .collect())
     }
 
     fn calendar_account(&self, id: &str) -> Result<Account, Error> {
         let account = self.account(&AccountId(id.to_owned()))?;
-        if !account.uses(CALENDARS) {
+        if !account.uses(CALENDARS) || !self.provider(&account.provider)?.serves_calendars() {
             return Err(Error::InvalidParams(format!(
                 "{id} has no calendars in use"
             )));

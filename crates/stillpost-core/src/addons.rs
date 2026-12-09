@@ -331,6 +331,11 @@ impl<T: Transport> Provider<T> {
         })
     }
 
+    /// Whether the provider serves calendars, whatever its accounts offer.
+    pub(crate) fn serves_calendars(&self) -> bool {
+        self.calendar.is_some()
+    }
+
     /// A fresh calendar instance serving `account`.
     pub(crate) async fn start_calendar(
         &self,
