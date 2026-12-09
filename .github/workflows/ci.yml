@@ -60,6 +60,27 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+  integration:
+    name: Integration (Stalwart)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Start Stalwart with a test account
+        run: scripts/stalwart-test-server.sh
+
+      - name: Test against Stalwart
+        run: cargo test --locked -p stillpost-core --test stalwart -- --ignored
+
+      - name: Show Stalwart's log
+        if: failure()
+        run: docker logs stillpost-stalwart
+
   deny:
     name: Dependency audit
     runs-on: ubuntu-latest

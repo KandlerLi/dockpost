@@ -1,0 +1,196 @@
+//! Against a real JMAP server: start one with `scripts/stalwart-test-server.sh`, then run
+//! `cargo test -p stillpost-core --test stalwart -- --ignored`.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use stillpost_addon::Manifest;
+use stillpost_cache::Cache;
+use stillpost_core::{Core, ReqwestTransport, Secret};
+
+const SERVER: &str = "http://localhost:8080";
+const USER: &str = "jane@example.com";
+
+struct Client {
+    core: Core<ReqwestTransport>,
+    view: Manifest,
+    account: String,
+}
+
+impl Client {
+    async fn call(&self, method: &str, mut params: Value) -> Value {
+        params["account"] = json!(self.account);
+        self.core
+            .addon_call(&self.view, method, params)
+            .await
+            .unwrap_or_else(|e| panic!("{method}: {e}"))
+    }
+
+    async fn sync(&self) {
+        let id = stillpost_model::AccountId(self.account.clone());
+        self.core.sync_account(&id).await.unwrap();
+    }
+
+    async fn folder(&self, role: &str) -> String {
+        let folders = self.call("mail.mailboxes", json!({})).await;
+        let folder = folders
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["role"] == role);
+        folder.unwrap_or_else(|| panic!("no {role} folder in {folders}"))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    async fn emails(&self, mailbox: &str) -> Vec<Value> {
+        let page = self
+            .call("mail.emails", json!({ "mailbox": mailbox }))
+            .await;
+        page.as_array().unwrap().clone()
+    }
+
+    /// Syncs until `mailbox` holds an email with `subject`; delivery takes a moment.
+    async fn arrival(&self, mailbox: &str, subject: &str) -> Value {
+        for _ in 0..30 {
+            self.sync().await;
+            if let Some(email) = self
+                .emails(mailbox)
+                .await
+                .into_iter()
+                .find(|e| e["subject"] == subject)
+            {
+                return email;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        panic!("{subject:?} never arrived");
+    }
+
+    /// Saves a draft to `to` and sends it.
+    async fn send(&self, subject: &str, text: &str, reply_to: Option<&str>) {
+        let message = json!({
+            "to": [{ "email": USER }], "subject": subject, "text": text, "replyToEmail": reply_to
+        });
+        let draft = self
+            .call("mail.saveDraft", json!({ "message": message }))
+            .await;
+        let sent = self
+            .call("mail.send", json!({ "draft": draft["id"] }))
+            .await;
+        assert_eq!(sent["queued"], false, "the server took it at once");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
+async fn reads_writes_and_sends_on_a_real_server() {
+    keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
+    let password = std::env::var("STILLPOST_STALWART_PASSWORD").unwrap_or("stillpost-test".into());
+    let core = Core::new(
+        Cache::open_in_memory().unwrap(),
+        ReqwestTransport::new().unwrap(),
+    )
+    .unwrap();
+    let account = core
+        .add_jmap_account(SERVER, USER, Secret::new(password))
+        .await
+        .expect("sign-in");
+    let view = Manifest::parse(
+        "id = \"org.example.test\"\nversion = \"0.1.0\"\n\
+         permissions = [\"mail:read\", \"mail:write\", \"mail:send\"]",
+    )
+    .unwrap();
+    let client = Client {
+        core,
+        view,
+        account: account.id.0,
+    };
+    client.sync().await;
+    let (inbox, drafts, sent, trash) = (
+        client.folder("inbox").await,
+        client.folder("drafts").await,
+        client.folder("sent").await,
+        client.folder("trash").await,
+    );
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+
+    // A draft saved twice is one draft on the server.
+    let message = json!({ "to": [], "subject": format!("Draft {stamp}"), "text": "first" });
+    let draft = client
+        .call("mail.saveDraft", json!({ "message": message }))
+        .await;
+    let edited = json!({ "to": [], "subject": format!("Draft {stamp}"), "text": "second" });
+    client
+        .call(
+            "mail.saveDraft",
+            json!({ "draft": draft["id"], "message": edited }),
+        )
+        .await;
+    let local = client.call("mail.drafts", json!({})).await;
+    assert_eq!(local[0]["saved"], true, "{local}");
+    client.sync().await;
+    let on_server: Vec<_> = client
+        .emails(&drafts)
+        .await
+        .into_iter()
+        .filter(|e| e["subject"] == format!("Draft {stamp}"))
+        .collect();
+    assert_eq!(on_server.len(), 1, "{on_server:?}");
+    assert_eq!(on_server[0]["id"], local[0]["remoteId"]);
+    client
+        .call("mail.discardDraft", json!({ "draft": draft["id"] }))
+        .await;
+
+    // Sent to itself, it lands in the inbox and, sent, in the sent folder.
+    let subject = format!("Hello {stamp}");
+    client
+        .send(&subject, "Hello from the integration test", None)
+        .await;
+    let received = client.arrival(&inbox, &subject).await;
+    client.arrival(&sent, &subject).await;
+    assert!(
+        client
+            .emails(&drafts)
+            .await
+            .iter()
+            .all(|e| e["subject"] != subject)
+    );
+
+    let shown = client
+        .call("mail.message", json!({ "email": received["id"] }))
+        .await;
+    let url = shown["url"].as_str().expect("a rendered message");
+    let page = client
+        .core
+        .rendered(url.rsplit('/').next().unwrap())
+        .unwrap();
+    assert!(page.html.contains("Hello from the integration test"));
+
+    // A reply joins the thread.
+    let reply = format!("Re: {subject}");
+    client.send(&reply, "Thanks", received["id"].as_str()).await;
+    let answer = client.arrival(&inbox, &reply).await;
+    assert_eq!(answer["thread"], received["thread"]);
+
+    // Flags and moves reach the server.
+    client
+        .call(
+            "mail.update",
+            json!({ "email": received["id"], "flagged": true, "mailboxes": [trash] }),
+        )
+        .await;
+    let trashed = client.arrival(&trash, &subject).await;
+    assert_eq!(trashed["flags"]["flagged"], true);
+    assert!(
+        client
+            .emails(&inbox)
+            .await
+            .iter()
+            .all(|e| e["id"] != received["id"])
+    );
+}
