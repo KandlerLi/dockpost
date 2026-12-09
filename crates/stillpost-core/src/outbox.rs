@@ -120,6 +120,12 @@ impl<T: Transport> Core<T> {
             });
             let before = match before {
                 Some((before, cached)) => {
+                    let from = (before.mailboxes.as_slice(), before.seen);
+                    for (mailbox, total, unread) in
+                        count_changes(from, (&cached.mailboxes, cached.flags.seen))
+                    {
+                        cache.adjust_counts(id, &mailbox, total, unread)?;
+                    }
                     cache.upsert_emails(&[cached])?;
                     Some(before)
                 }
@@ -390,6 +396,12 @@ impl<T: Transport> Core<T> {
             return Ok(());
         };
         if let Some(mut cached) = cache.email(id, &change.email)? {
+            let to = (before.mailboxes.as_slice(), before.seen);
+            for (mailbox, total, unread) in
+                count_changes((&cached.mailboxes, cached.flags.seen), to)
+            {
+                cache.adjust_counts(id, &mailbox, total, unread)?;
+            }
             cached.mailboxes = before.mailboxes.clone();
             cached.flags.seen = before.seen;
             cached.flags.flagged = before.flagged;
@@ -443,4 +455,25 @@ fn to_json<V: Serialize>(value: &V) -> String {
 /// Entries are written only by this module.
 fn from_json<V: for<'de> Deserialize<'de>>(json: &str) -> V {
     serde_json::from_str(json).expect("outbox entries are written by the core")
+}
+
+/// How each mailbox's total and unread count change when an email goes from `from` to
+/// `to`, each its mailboxes and whether it is read: leaving or joining a mailbox, or being
+/// read or unread in one it stays in.
+fn count_changes(from: (&[String], bool), to: (&[String], bool)) -> Vec<(String, i64, i64)> {
+    let unread = |seen: bool| i64::from(!seen);
+    let mut changes = Vec::new();
+    for mailbox in from.0 {
+        if !to.0.contains(mailbox) {
+            changes.push((mailbox.clone(), -1, -unread(from.1)));
+        } else if from.1 != to.1 {
+            changes.push((mailbox.clone(), 0, unread(to.1) - unread(from.1)));
+        }
+    }
+    for mailbox in to.0 {
+        if !from.0.contains(mailbox) {
+            changes.push((mailbox.clone(), 1, unread(to.1)));
+        }
+    }
+    changes
 }

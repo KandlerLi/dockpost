@@ -105,6 +105,12 @@
     for (const e of [email, emails.find((e) => e.id === email.id), reading?.id === email.id ? reading : null]) {
       if (e) Object.assign(e.flags, flags);
     }
+    await refreshCounts(ref.account);
+  }
+
+  /** The folders' counts, which the core shifts with each local change. */
+  async function refreshCounts(account: string) {
+    folders[account] = await stillpost.mail.mailboxes(account);
   }
 
   async function toggle(flag: "seen" | "flagged") {
@@ -139,6 +145,7 @@
     void read(emails[index] ?? emails[index - 1] ?? null);
     try {
       await stillpost.mail.update({ ...ref, mailboxes: [...before.filter((m) => m !== from), target.id] });
+      await refreshCounts(ref.account);
       notify(t("toast.archived"), async () => {
         await stillpost.mail.update({ ...ref, mailboxes: before });
         await load();

@@ -417,6 +417,22 @@ impl Cache {
         Ok(tx.commit()?)
     }
 
+    /// Shifts a mailbox's counts by a local change until the next sync brings the server's.
+    pub fn adjust_counts(
+        &mut self,
+        account: &AccountId,
+        mailbox: &str,
+        total: i64,
+        unread: i64,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE mailbox SET total = MAX(total + ?3, 0), unread = MAX(unread + ?4, 0)
+             WHERE account = ?1 AND remote_id = ?2",
+            params![account.0, mailbox, total, unread],
+        )?;
+        Ok(())
+    }
+
     pub fn mailboxes(&self, account: &AccountId) -> Result<Vec<Mailbox>, Error> {
         let mut stmt = self.conn.prepare(
             "SELECT remote_id, name, parent, role, sort_order, total, unread FROM mailbox

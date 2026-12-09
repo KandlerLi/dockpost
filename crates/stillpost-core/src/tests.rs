@@ -1047,6 +1047,17 @@ async fn archiving_moves_the_email_on_the_server_and_in_the_cache() {
     assert_eq!(cached.mailboxes, ["archive-id"]);
     assert!(cached.flags.seen);
     assert!(refusal.to_string().contains("notFound"), "{refusal}");
+    let counts: Vec<_> = core
+        .cache()
+        .mailboxes(&id)
+        .unwrap()
+        .into_iter()
+        .map(|m| (m.remote_id, m.total, m.unread))
+        .collect();
+    assert!(
+        counts.contains(&("archive-id".to_owned(), 1, 0)),
+        "{counts:?}"
+    );
 }
 
 #[tokio::test]
@@ -1687,7 +1698,8 @@ async fn graph_account(server: FakeServer) -> (Core<FakeServer>, Account) {
 
 #[tokio::test]
 async fn syncs_an_outlook_account_from_graph_deltas() {
-    let (core, account) = graph_account(graph_server()).await;
+    let server = graph_server().route(&format!("PATCH {GRAPH}/me/messages/AAMk1"), 200, None, "{}");
+    let (core, account) = graph_account(server).await;
     let id = &account.id;
 
     core.sync_account(id).await.unwrap();
@@ -1724,6 +1736,20 @@ async fn syncs_an_outlook_account_from_graph_deltas() {
         .unwrap()
         .0;
     assert!(first.contains("&$filter=receivedDateTime%20ge%20"));
+    let unread = |core: &Core<FakeServer>| {
+        let mailboxes = core.cache().mailboxes(id).unwrap();
+        mailboxes.iter().find(|m| m.name == "Inbox").unwrap().unread
+    };
+    assert_eq!(unread(&core), 1);
+
+    let read = addons::EmailUpdate {
+        mailboxes: None,
+        seen: Some(true),
+        flagged: None,
+    };
+    core.queue_update(id, "AAMk1", read).await.unwrap();
+
+    assert_eq!(unread(&core), 0, "reading counts before the next sync");
 
     core.sync_account(id).await.unwrap();
 
