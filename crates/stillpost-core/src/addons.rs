@@ -140,6 +140,8 @@ fn addon(error: impl std::fmt::Display) -> Error {
 
 /// A loaded mail provider add-on, ready to serve accounts.
 pub(crate) struct Provider<T: Transport> {
+    /// The add-on ID accounts it serves are stored under.
+    pub(crate) id: String,
     pre: bindings::ProviderPre<HostState<T>>,
     hosts: Vec<String>,
     limits: Limits,
@@ -177,6 +179,7 @@ impl<T: Transport> Provider<T> {
             .and_then(bindings::ProviderPre::new)
             .map_err(addon)?;
         Ok(Self {
+            id: manifest.id.as_str().to_owned(),
             pre,
             limits,
             hosts: manifest

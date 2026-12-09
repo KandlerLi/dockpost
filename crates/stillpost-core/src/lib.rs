@@ -209,7 +209,7 @@ impl<T: Transport> Core<T> {
             url.origin().ascii_serialization()
         ));
         let account = session
-            .mail_account(id, url.as_str())
+            .mail_account(id, &self.jmap.id, url.as_str())
             .ok_or(Error::NoMailAccount)?;
 
         secrets::store(&account.id, &credentials)?;

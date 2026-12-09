@@ -106,7 +106,7 @@ fn session(host: &str) -> String {
         "accounts": {
             "A13824": {
                 "name": "jane@example.com", "isPersonal": true,
-                "isReadOnly": false, "accountCapabilities": {}
+                "isReadOnly": false, "accountCapabilities": { "urn:ietf:params:jmap:mail": {} }
             }
         },
         "primaryAccounts": { "urn:ietf:params:jmap:mail": "A13824" },
@@ -1288,10 +1288,11 @@ async fn misbehaving(
     let provider = addons::Provider::load(manifest, &component, limits).unwrap();
     let account = Account {
         id: AccountId(format!("test:{remote_id}")),
-        provider: stillpost_model::Provider::Jmap,
+        provider: "org.example.test".to_owned(),
         remote_id: remote_id.to_owned(),
         name: "test".to_owned(),
         server: "https://limits.example.com/".to_owned(),
+        contracts: Vec::new(),
     };
     let basic = Credentials::Basic {
         username: "jane".to_owned(),

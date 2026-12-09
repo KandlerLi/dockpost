@@ -9,6 +9,8 @@ export interface AccountView {
   id: string;
   name: string;
   server: string;
+  /** The contracts it offers, such as `mail.store`. */
+  offers: string[];
 }
 
 export interface MailboxView {

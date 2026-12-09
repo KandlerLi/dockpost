@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use stillpost_model::{
-    Account, AccountId, Address, Attachment, Email, Flags, Mailbox, Provider, Role, Thread,
+    Account, AccountId, Address, Attachment, Contract, Email, Flags, Mailbox, Role, Thread,
     Timestamp,
 };
 
@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_remote_content.sql"),
     include_str!("../migrations/0004_addon_storage.sql"),
     include_str!("../migrations/0005_outbox.sql"),
+    include_str!("../migrations/0006_account_contracts.sql"),
 ];
 
 /// A message being written. `message` is the core's JSON; the cache does not read it.
@@ -80,21 +81,39 @@ impl Cache {
         schema_version(&self.conn)
     }
 
-    pub fn upsert_account(&self, account: &Account) -> Result<(), Error> {
-        self.conn.execute(
+    /// Stores the account. Contracts it newly offers start as the account says; the
+    /// user's choice for the others stays.
+    pub fn upsert_account(&mut self, account: &Account) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT INTO account (id, provider, remote_id, name, server) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (id) DO UPDATE SET
                 provider = excluded.provider, remote_id = excluded.remote_id,
                 name = excluded.name, server = excluded.server",
             params![
                 account.id.0,
-                provider_name(account.provider),
+                account.provider,
                 account.remote_id,
                 account.name,
                 account.server
             ],
         )?;
-        Ok(())
+        let chosen = contracts(&tx, &account.id)?;
+        tx.execute(
+            "DELETE FROM account_contract WHERE account = ?1",
+            [&account.id.0],
+        )?;
+        for contract in &account.contracts {
+            let enabled = chosen
+                .iter()
+                .find(|c| c.name == contract.name)
+                .map_or(contract.enabled, |c| c.enabled);
+            tx.execute(
+                "INSERT INTO account_contract (account, contract, enabled) VALUES (?1, ?2, ?3)",
+                params![account.id.0, contract.name, enabled],
+            )?;
+        }
+        Ok(tx.commit()?)
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>, Error> {
@@ -104,13 +123,18 @@ impl Cache {
         let rows = stmt.query_map([], |row| {
             Ok(Account {
                 id: AccountId(row.get(0)?),
-                provider: provider(row, 1)?,
+                provider: row.get(1)?,
                 remote_id: row.get(2)?,
                 name: row.get(3)?,
                 server: row.get(4)?,
+                contracts: Vec::new(),
             })
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut accounts: Vec<Account> = rows.collect::<Result<_, _>>()?;
+        for account in &mut accounts {
+            account.contracts = contracts(&self.conn, &account.id)?;
+        }
+        Ok(accounts)
     }
 
     /// Removes the account and everything cached for it.
@@ -663,19 +687,17 @@ fn upsert_email(tx: &Transaction, e: &Email) -> Result<(), Error> {
     Ok(())
 }
 
-fn provider_name(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Jmap => "jmap",
-        Provider::Graph => "graph",
-    }
-}
-
-fn provider(row: &Row, index: usize) -> rusqlite::Result<Provider> {
-    match row.get_ref(index)?.as_str()? {
-        "jmap" => Ok(Provider::Jmap),
-        "graph" => Ok(Provider::Graph),
-        other => Err(unknown(index, "provider", other)),
-    }
+fn contracts(conn: &Connection, account: &AccountId) -> rusqlite::Result<Vec<Contract>> {
+    conn.prepare(
+        "SELECT contract, enabled FROM account_contract WHERE account = ?1 ORDER BY contract",
+    )?
+    .query_map([&account.0], |row| {
+        Ok(Contract {
+            name: row.get(0)?,
+            enabled: row.get(1)?,
+        })
+    })?
+    .collect()
 }
 
 fn role_name(role: Role) -> &'static str {

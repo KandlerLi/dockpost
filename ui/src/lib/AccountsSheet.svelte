@@ -98,7 +98,14 @@
     return inbox ? t("accounts.inbox", { folders, count: inbox.unread }) : folders;
   }
 
-  function close() {
+  /** A contract's name for people; contracts the shell does not know keep their ID. */
+  function offerName(contract: string): string {
+    const key = `contract.${contract}`;
+    const name = t(key);
+    return name === key ? contract : name;
+  }
+
+    function close() {
     dialog?.close();
   }
 </script>
@@ -116,6 +123,7 @@
           <div class="who">
             <strong>{account.name}</strong>
             <span>{hostOf(account.server)} · {summary(mailboxes[account.id])}</span>
+            <span class="offers">{account.offers.map(offerName).join(" · ")}</span>
           </div>
           {#if confirming === account.id}
             <span class="confirm">

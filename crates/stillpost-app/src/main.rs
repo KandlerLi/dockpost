@@ -80,6 +80,8 @@ struct AccountView {
     id: String,
     name: String,
     server: String,
+    /// The contracts it offers, such as `mail.store`.
+    offers: Vec<String>,
 }
 
 impl From<Account> for AccountView {
@@ -88,6 +90,7 @@ impl From<Account> for AccountView {
             id: account.id.0,
             name: account.name,
             server: account.server,
+            offers: account.contracts.into_iter().map(|c| c.name).collect(),
         }
     }
 }

@@ -69,5 +69,8 @@
   "error.cache": "Der lokale Mail-Zwischenspeicher hat einen Fehler gemeldet ({detail})",
   "error.unexpected-response": "Der Server hat unerwartet geantwortet ({detail})",
   "error.not-openable": "{url} ist keine Web- oder Mailadresse",
-  "error.open-failed": "Der Link ließ sich nicht öffnen ({detail})"
+  "error.open-failed": "Der Link ließ sich nicht öffnen ({detail})",
+  "contract.mail.store": "Mail",
+  "contract.calendar.store": "Kalender",
+  "contract.contacts.store": "Kontakte"
 }

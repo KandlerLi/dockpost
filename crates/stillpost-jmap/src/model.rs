@@ -4,18 +4,39 @@ use stillpost_model::{self as model, AccountId};
 
 use crate::{EmailAddress, EmailBodyPart, EmailSummary, Mailbox, Session, Thread};
 
+/// The JMAP capabilities an account can have, by the contract each stands for.
+const CONTRACTS: &[(&str, &str)] = &[
+    ("urn:ietf:params:jmap:mail", "mail.store"),
+    ("urn:ietf:params:jmap:calendars", "calendar.store"),
+    ("urn:ietf:params:jmap:contacts", "contacts.store"),
+];
+
 impl Session {
-    /// The server's primary mail account, under the core's own ID for it.
-    /// `server` is the URL this session was fetched from.
-    pub fn mail_account(&self, id: AccountId, server: &str) -> Option<model::Account> {
+    /// The server's primary mail account, under the core's own ID for it and served by
+    /// the add-on `provider`. `server` is the URL this session was fetched from.
+    pub fn mail_account(
+        &self,
+        id: AccountId,
+        provider: &str,
+        server: &str,
+    ) -> Option<model::Account> {
         let remote_id = self.primary_mail_account()?;
         let account = self.accounts.get(remote_id)?;
+        let contracts = CONTRACTS
+            .iter()
+            .filter(|(capability, _)| account.account_capabilities.contains_key(*capability))
+            .map(|(_, contract)| model::Contract {
+                name: (*contract).to_owned(),
+                enabled: true,
+            })
+            .collect();
         Some(model::Account {
             id,
-            provider: model::Provider::Jmap,
+            provider: provider.to_owned(),
             remote_id: remote_id.to_owned(),
             name: account.name.clone(),
             server: server.to_owned(),
+            contracts,
         })
     }
 }
@@ -134,7 +155,11 @@ mod tests {
                 "accounts": {
                     "A13824": {
                         "name": "jane@example.com", "isPersonal": true,
-                        "isReadOnly": false, "accountCapabilities": {}
+                        "isReadOnly": false, "accountCapabilities": {
+                            "urn:ietf:params:jmap:mail": {},
+                            "urn:ietf:params:jmap:contacts": {},
+                            "urn:example:custom": {}
+                        }
                     }
                 },
                 "primaryAccounts": { "urn:ietf:params:jmap:mail": "A13824" },
@@ -147,9 +172,15 @@ mod tests {
         .unwrap();
 
         let account = session
-            .mail_account(account(), "https://jmap.example.com/jmap/session")
+            .mail_account(
+                account(),
+                "stillpost.jmap",
+                "https://jmap.example.com/jmap/session",
+            )
             .unwrap();
-        assert_eq!(account.provider, model::Provider::Jmap);
+        assert_eq!(account.provider, "stillpost.jmap");
+        assert!(account.uses("mail.store") && account.uses("contacts.store"));
+        assert_eq!(account.contracts.len(), 2);
         assert_eq!(account.remote_id, "A13824");
         assert_eq!(account.name, "jane@example.com");
         assert_eq!(account.server, "https://jmap.example.com/jmap/session");

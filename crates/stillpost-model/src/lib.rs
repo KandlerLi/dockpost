@@ -12,20 +12,32 @@ pub use jiff::Timestamp;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AccountId(pub String);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Provider {
-    Jmap,
-    Graph,
-}
-
+/// A sign-in, served by a provider add-on; what it offers is up to the provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub id: AccountId,
-    pub provider: Provider,
+    /// The add-on ID of the provider that serves it, such as `stillpost.jmap`.
+    pub provider: String,
     pub remote_id: String,
     pub name: String,
     /// Where the provider is reached: the JMAP session URL, or the Graph API base.
     pub server: String,
+    /// The contracts it offers, such as `mail.store`, and whether the user uses each.
+    pub contracts: Vec<Contract>,
+}
+
+impl Account {
+    pub fn uses(&self, contract: &str) -> bool {
+        self.contracts
+            .iter()
+            .any(|c| c.enabled && c.name == contract)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contract {
+    pub name: String,
+    pub enabled: bool,
 }
 
 /// What a mailbox is for, independent of its name or language.

@@ -40,11 +40,16 @@ impl<T: Transport> Core<T> {
             )));
         }
         match method {
-            "mail.accounts" => to_json(self.accounts()?.into_iter().map(|a| AccountView {
-                id: a.id.0,
-                name: a.name,
-                server: a.server,
-            })),
+            "mail.accounts" => to_json(
+                self.accounts()?
+                    .into_iter()
+                    .filter(|a| a.uses("mail.store"))
+                    .map(|a| AccountView {
+                        id: a.id.0,
+                        name: a.name,
+                        server: a.server,
+                    }),
+            ),
             "mail.mailboxes" => {
                 let params: AccountParams = parse(method, params)?;
                 let id = self.account(&AccountId(params.account))?.id;

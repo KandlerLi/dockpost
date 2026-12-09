@@ -5,17 +5,53 @@ fn account_id() -> AccountId {
 }
 
 fn cache_with_account() -> Cache {
-    let cache = Cache::open_in_memory().unwrap();
+    let mut cache = Cache::open_in_memory().unwrap();
+    cache.upsert_account(&account()).unwrap();
     cache
-        .upsert_account(&Account {
-            id: account_id(),
-            provider: Provider::Jmap,
-            remote_id: "A13824".to_owned(),
-            name: "jane@example.com".to_owned(),
-            server: "https://jmap.example.com/jmap/session".to_owned(),
-        })
+}
+
+fn account() -> Account {
+    Account {
+        id: account_id(),
+        provider: "stillpost.jmap".to_owned(),
+        remote_id: "A13824".to_owned(),
+        name: "jane@example.com".to_owned(),
+        server: "https://jmap.example.com/jmap/session".to_owned(),
+        contracts: vec![contract("mail.store", true)],
+    }
+}
+
+fn contract(name: &str, enabled: bool) -> Contract {
+    Contract {
+        name: name.to_owned(),
+        enabled,
+    }
+}
+
+#[test]
+fn keeps_the_users_choice_of_contracts_when_an_account_signs_in_again() {
+    let mut cache = cache_with_account();
+    let mut again = account();
+    again.contracts = vec![
+        contract("calendar.store", true),
+        contract("mail.store", true),
+    ];
+    cache
+        .conn
+        .execute("UPDATE account_contract SET enabled = 0", [])
         .unwrap();
-    cache
+
+    cache.upsert_account(&again).unwrap();
+
+    let stored = &cache.accounts().unwrap()[0];
+    assert_eq!(
+        stored.contracts,
+        vec![
+            contract("calendar.store", true),
+            contract("mail.store", false)
+        ]
+    );
+    assert!(!stored.uses("mail.store"));
 }
 
 fn email(id: &str, received_at: &str, mailboxes: &[&str]) -> Email {
@@ -286,7 +322,10 @@ fn upgrades_a_cache_from_schema_version_1() {
     let cache = Cache::init(conn).unwrap();
 
     assert_eq!(cache.schema_version().unwrap(), MIGRATIONS.len());
-    assert_eq!(cache.accounts().unwrap()[0].server, "");
+    let upgraded = &cache.accounts().unwrap()[0];
+    assert_eq!(upgraded.server, "");
+    assert_eq!(upgraded.provider, "stillpost.jmap");
+    assert!(upgraded.uses("mail.store"));
 }
 
 #[test]

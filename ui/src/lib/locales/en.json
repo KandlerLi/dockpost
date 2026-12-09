@@ -69,5 +69,8 @@
   "error.cache": "The local mail cache failed ({detail})",
   "error.unexpected-response": "The server sent an unexpected response ({detail})",
   "error.not-openable": "{url} is not a web or mail address",
-  "error.open-failed": "The link could not be opened ({detail})"
+  "error.open-failed": "The link could not be opened ({detail})",
+  "contract.mail.store": "Mail",
+  "contract.calendar.store": "Calendar",
+  "contract.contacts.store": "Contacts"
 }
