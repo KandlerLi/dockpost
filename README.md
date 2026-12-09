@@ -73,9 +73,6 @@ npm run tauri dev       # the app with live reload for the shell
 The app embeds the add-ons when it is compiled, so after changing one, restart
 `npm run tauri dev`.
 
-```sh
-```
-
 Checks, as CI runs them:
 
 ```sh
@@ -88,6 +85,16 @@ cargo test
 `npm run build` comes first: the app crate embeds the built UI from `dist/`.
 CI also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
 (`deny.toml`) for advisories, licences and sources, plus Trivy and Gitleaks.
+
+The integration test signs in to a real [Stalwart](https://stalw.art) server, then saves,
+sends, renders, flags and moves mail. `scripts/stalwart-test-server.sh` starts a throwaway
+server in Docker on `localhost:8080` with the account the test uses:
+
+```sh
+scripts/stalwart-test-server.sh
+cargo test -p stillpost-core --test stalwart -- --ignored
+docker rm -f stillpost-stalwart   # when done
+```
 
 ## Licence
 
