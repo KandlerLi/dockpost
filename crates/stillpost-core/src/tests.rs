@@ -1994,3 +1994,99 @@ async fn signs_in_to_outlook_with_the_registered_app() {
     assert!(me.starts_with(&format!("GET {GRAPH}/me?")));
     assert_eq!(authorization.as_deref(), Some("Bearer EwBo-at"));
 }
+
+/// What Mail Classic does on an Outlook.com account, through the add-on API only.
+#[tokio::test]
+async fn mail_classic_reads_flags_moves_drafts_and_sends_on_outlook() {
+    let message = |id: &str| format!("{GRAPH}/me/messages/{id}");
+    let server = graph_server()
+        .route(&format!("PATCH {}", message("AAMk1")), 200, None, "{}")
+        .route(
+            &format!("POST {}/move", message("AAMk1")),
+            201,
+            None,
+            r#"{"id":"AAMk1moved"}"#,
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages"),
+            201,
+            None,
+            r#"{"id":"AAMkDraft1"}"#,
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages"),
+            201,
+            None,
+            r#"{"id":"AAMkSend1"}"#,
+        )
+        .route(
+            &format!("GET {GRAPH}/me/messages"),
+            200,
+            None,
+            r#"{"value":[]}"#,
+        )
+        .route(
+            &format!("POST {}/send", message("AAMkSend1")),
+            202,
+            None,
+            "",
+        )
+        .route(
+            &format!("POST {}/permanentDelete", message("AAMkDraft1")),
+            204,
+            None,
+            "",
+        );
+    let (core, account) = graph_account(server).await;
+    core.sync_account(&account.id).await.unwrap();
+    let view = addon(r#"["mail:read", "mail:write", "mail:send"]"#);
+    let call = |method: &'static str, params: serde_json::Value| {
+        let (core, view) = (&core, &view);
+        async move { core.addon_call(view, method, params).await.unwrap() }
+    };
+    let email = |id: &str| serde_json::json!({ "account": account.id.0, "email": id });
+
+    let shown = call("mail.message", email("AAMk1")).await;
+    let mut flag = email("AAMk1");
+    flag["seen"] = true.into();
+    flag["flagged"] = true.into();
+    call("mail.update", flag).await;
+    let mut archive = email("AAMk1");
+    archive["mailboxes"] = serde_json::json!(["AQMkReceipts"]);
+    call("mail.update", archive).await;
+    let saved = call(
+        "mail.saveDraft",
+        serde_json::json!({ "account": account.id.0, "message": draft_message() }),
+    )
+    .await;
+    let sent = call(
+        "mail.send",
+        serde_json::json!({ "account": account.id.0, "draft": saved["id"] }),
+    )
+    .await;
+
+    assert!(shown.is_null(), "the recorded server has no body for it");
+    assert_eq!(sent["queued"], false);
+    let keys: Vec<_> = core
+        .http
+        .requests()
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    let position = |wanted: &str| {
+        keys.iter()
+            .position(|key| key == wanted)
+            .unwrap_or_else(|| panic!("never sent {wanted}: {keys:#?}"))
+    };
+    let patched = position(&format!("PATCH {}", message("AAMk1")));
+    let moved = position(&format!("POST {}/move", message("AAMk1")));
+    let drafted = position(&format!("POST {GRAPH}/me/messages"));
+    let submitted = position(&format!("POST {}/send", message("AAMkSend1")));
+    let dropped = position(&format!("POST {}/permanentDelete", message("AAMkDraft1")));
+    assert!(patched < moved && moved < drafted && drafted < submitted && submitted < dropped);
+    assert!(core.outbox(&account.id).unwrap().is_empty());
+    assert!(core.cache().drafts(&account.id).unwrap().is_empty());
+    let moved = core.cache().email(&account.id, "AAMk1").unwrap().unwrap();
+    assert_eq!(moved.mailboxes, ["AQMkReceipts"]);
+    assert!(moved.flags.seen && moved.flags.flagged);
+}
