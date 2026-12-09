@@ -68,7 +68,7 @@
   }
 </script>
 
-<nav aria-label={t("folders")}>
+<nav aria-label={t("folders")} class:wide={editing !== null}>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if accounts.length === 0}<p class="muted">{t("noAccounts")}</p>{/if}
   {#each accounts as account (account.id)}
@@ -108,7 +108,7 @@
             >
               <Icon name={icon} />
             </button>
-            <span class="name">{folder.name}</span>
+            <span class="name" title={folder.name}>{folder.name}</span>
             <button aria-label={t("folders.up", { name: folder.name })} disabled={i === 0} onclick={() => shift(account.id, folder.id, -1)}>↑</button>
             <button aria-label={t("folders.down", { name: folder.name })} onclick={() => shift(account.id, folder.id, 1)}>↓</button>
             <button
@@ -135,7 +135,7 @@
               onclick={() => onopen(account.id, folder.id)}
             >
               <Icon name={icon} />
-              <span class="name">{folder.name}</span>
+              <span class="name" title={folder.name}>{folder.name}</span>
               {#if folder.unread}<span class="count">{folder.unread}</span>{/if}
             </button>
           </li>
@@ -154,6 +154,10 @@
     overflow-y: auto;
     border-right: 1px solid var(--line);
     background: var(--surface);
+  }
+  /* The edit controls need room beside the names. */
+  nav.wide {
+    width: 360px;
   }
   .account {
     display: flex;

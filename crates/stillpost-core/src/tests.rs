@@ -1708,6 +1708,8 @@ async fn syncs_an_outlook_account_from_graph_deltas() {
         "the hidden root is no parent"
     );
     assert_eq!(mailbox("Receipts").parent.as_deref(), Some("AQMkInbox"));
+    assert!(mailbox("Inbox").sort_order < mailbox("Sent Items").sort_order);
+    assert!(mailbox("Sent Items").sort_order < mailbox("Receipts").sort_order);
     let lunch = core.cache().email(id, "AAMk1").unwrap().unwrap();
     assert_eq!(lunch.thread, "AAQkConv1");
     assert_eq!(lunch.mailboxes, ["AQMkInbox"]);
