@@ -37,7 +37,7 @@ run_server -e STALWART_RECOVERY_MODE=1 -e STALWART_RECOVERY_ADMIN="$ADMIN"
 wait_for_server
 cat > "$work/plan.ndjson" <<PLAN
 {"@type":"upsert","object":"Domain","matchOn":["name"],"value":{"dom-a":{"name":"example.com","certificateManagement":{"@type":"Manual"},"dkimManagement":{"@type":"Automatic"},"dnsManagement":{"@type":"Manual"},"subAddressing":{"@type":"Enabled"}}}}
-{"@type":"update","object":"SystemSettings","value":{"defaultHostname":"localhost","defaultDomainId":"#dom-a"}}
+{"@type":"update","object":"SystemSettings","value":{"defaultHostname":"mail.example.com","defaultDomainId":"#dom-a"}}
 {"@type":"upsert","object":"Account","matchOn":["name"],"value":{"jane":{"@type":"User","name":"jane","domainId":"#dom-a","credentials":{"0":{"@type":"Password","secret":"$USER_PASSWORD"}}}}}
 PLAN
 # The CLI image runs as an unprivileged user.
