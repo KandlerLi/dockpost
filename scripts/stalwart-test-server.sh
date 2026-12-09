@@ -40,6 +40,8 @@ cat > "$work/plan.ndjson" <<PLAN
 {"@type":"update","object":"SystemSettings","value":{"defaultHostname":"localhost","defaultDomainId":"#dom-a"}}
 {"@type":"upsert","object":"Account","matchOn":["name"],"value":{"jane":{"@type":"User","name":"jane","domainId":"#dom-a","credentials":{"0":{"@type":"Password","secret":"$USER_PASSWORD"}}}}}
 PLAN
+# The CLI image runs as an unprivileged user.
+chmod a+rx "$work" && chmod a+r "$work/plan.ndjson"
 docker run --rm --network host -v "$work:/plan:ro" "$CLI" \
   --url http://127.0.0.1:8080 --user "${ADMIN%%:*}" --password "${ADMIN#*:}" apply --file /plan/plan.ndjson
 
