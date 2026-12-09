@@ -21,4 +21,12 @@ describe("Mail Classic", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(5);
     expect(outside).toEqual([]);
   });
+
+  it("names no provider, so every backend gets the same view", () => {
+    const naming = Object.entries(sources)
+      .filter(([, source]) => /jmap|graph|outlook|microsoft|stalwart/i.test(source))
+      .map(([file]) => file);
+
+    expect(naming).toEqual([]);
+  });
 });
