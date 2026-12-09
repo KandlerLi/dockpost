@@ -338,6 +338,20 @@ Outlook accounts. Both are JSON over HTTPS, so neither needs IMAP or SMTP.
 need no admin consent. EWS is not used; Microsoft is retiring it in Exchange
 Online.
 
+**How the Graph provider maps mail.** `crates/stillpost-graph-provider`
+serves an account from the API root (`https://graph.microsoft.com/v1.0`):
+
+- Folders come from `mailFolders/delta`, listed in full on every sync; roles
+  from the well-known folder names (`inbox`, `sentitems`, …) in one `$batch`.
+- Messages come from each folder's `messages/delta`. The first round reaches
+  90 days back; the emails sync state holds each folder's next delta link.
+  Moving a message gives it a new ID, which the delta reports as a removal
+  and an addition.
+- Replies start from `createReply`, so Graph sets `In-Reply-To` and
+  `References`. Sending is idempotent by `internetMessageId`, as with JMAP.
+- Graph's v1.0 API reports neither a message's size nor whether it was
+  answered, so both stay empty.
+
 **Unified data model.** The core defines one model that both providers map
 to, so modules never see provider differences:
 

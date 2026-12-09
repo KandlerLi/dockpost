@@ -7,6 +7,7 @@ const PASSWORD: &str = "correct horse battery staple";
 
 /// Serves canned responses by "METHOD url" and records what was sent. A route answers
 /// with its responses in turn and repeats the last one; `listen` streams its body by line.
+/// A route without a query answers a URL with one that has no route of its own.
 #[derive(Default)]
 struct FakeServer {
     routes: Mutex<HashMap<String, VecDeque<HttpResponse>>>,
@@ -38,6 +39,7 @@ impl FakeServer {
         let method = match request.method {
             Method::Get => "GET",
             Method::Post => "POST",
+            Method::Patch => "PATCH",
         };
         let key = format!("{method} {}", request.url);
         if let Some(Body::Json(body) | Body::Form(body)) = &request.body {
@@ -52,6 +54,10 @@ impl FakeServer {
             status: 404,
             location: None,
             body: String::new(),
+        };
+        let key = match key.split_once('?') {
+            Some((bare, _)) if !routes.contains_key(&key) => bare.to_owned(),
+            _ => key,
         };
         match routes.get_mut(&key) {
             Some(queue) if queue.len() > 1 => queue.pop_front().unwrap(),
@@ -1558,4 +1564,334 @@ async fn a_provider_keeps_its_own_database_and_reaches_no_other() {
         once.mailboxes[0].unread, 1,
         "the mail cache stayed out of reach"
     );
+}
+
+const GRAPH_PROVIDER: &[u8] = include_bytes!(env!("STILLPOST_GRAPH_PROVIDER"));
+const GRAPH: &str = "https://graph.microsoft.com/v1.0";
+
+/// A Graph message as `messages/delta` returns it.
+fn graph_message(id: &str, folder: &str, subject: &str, read: bool) -> serde_json::Value {
+    serde_json::json!({
+        "@odata.etag": "W/\"CQAAABYAAAA\"", "id": id, "conversationId": "AAQkConv1",
+        "parentFolderId": folder, "isRead": read, "isDraft": false,
+        "flag": { "flagStatus": "notFlagged" },
+        "from": { "emailAddress": { "name": "Joe", "address": "joe@example.com" } },
+        "toRecipients": [{ "emailAddress": { "name": "Jane Doe", "address": "jane@example.com" } }],
+        "subject": subject, "receivedDateTime": "2026-12-01T09:30:00Z",
+        "bodyPreview": "See you at noon", "hasAttachments": false
+    })
+}
+
+fn graph_folder(id: &str, name: &str, parent: &str, total: u64) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "displayName": name, "parentFolderId": parent, "childFolderCount": 0,
+        "unreadItemCount": 1, "totalItemCount": total, "isHidden": false
+    })
+}
+
+/// An Outlook.com account as Graph serves it: folders on two delta pages, the inbox's
+/// messages on two, then a later round that marks one read and removes the other.
+fn graph_server() -> FakeServer {
+    let delta = |folder: &str| format!("GET {GRAPH}/me/mailFolders/{folder}/messages/delta");
+    let link = |query: &str| format!("{GRAPH}/me/mailFolders/AQMkInbox/messages/delta?{query}");
+    let empty = |folder: &str| {
+        serde_json::json!({ "value": [],
+            "@odata.deltaLink": format!("{GRAPH}/me/mailFolders/{folder}/messages/delta?$deltatoken=e") })
+        .to_string()
+    };
+    let batch = serde_json::json!({ "responses": [
+        { "id": "inbox", "status": 200, "body": { "id": "AQMkInbox" } },
+        { "id": "archive", "status": 404, "body": { "error": { "code": "ErrorFolderNotFound", "message": "Not found" } } },
+        { "id": "drafts", "status": 200, "body": { "id": "AQMkDrafts" } },
+        { "id": "sentitems", "status": 200, "body": { "id": "AQMkSent" } },
+        { "id": "junkemail", "status": 404, "body": {} },
+        { "id": "deleteditems", "status": 404, "body": {} }
+    ] });
+    FakeServer::default()
+        .route(
+            &format!("GET {GRAPH}/me?$select=id,displayName,mail,userPrincipalName"),
+            200,
+            None,
+            r#"{"id":"7c2a1b5e9d3f4a60","displayName":"Jane Doe","mail":null,"userPrincipalName":"jane@example.com"}"#,
+        )
+        .route(
+            &format!("GET {GRAPH}/me/mailFolders/delta"),
+            200,
+            None,
+            &serde_json::json!({
+                "value": [graph_folder("AQMkInbox", "Inbox", "AQMkRoot", 2), graph_folder("AQMkDrafts", "Drafts", "AQMkRoot", 0)],
+                "@odata.nextLink": format!("{GRAPH}/me/mailFolders/delta?$skiptoken=f2")
+            })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {GRAPH}/me/mailFolders/delta?$skiptoken=f2"),
+            200,
+            None,
+            &serde_json::json!({
+                "value": [graph_folder("AQMkSent", "Sent Items", "AQMkRoot", 0), graph_folder("AQMkReceipts", "Receipts", "AQMkInbox", 0)],
+                "@odata.deltaLink": format!("{GRAPH}/me/mailFolders/delta?$deltatoken=f")
+            })
+            .to_string(),
+        )
+        .route(&format!("POST {GRAPH}/$batch"), 200, None, &batch.to_string())
+        .route(
+            &delta("AQMkInbox"),
+            200,
+            None,
+            &serde_json::json!({ "value": [graph_message("AAMk1", "AQMkInbox", "Lunch?", false)],
+                "@odata.nextLink": link("$skiptoken=m2") })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {}", link("$skiptoken=m2")),
+            200,
+            None,
+            &serde_json::json!({ "value": [graph_message("AAMk2", "AQMkInbox", "Invoice", false)],
+                "@odata.deltaLink": link("$deltatoken=m3") })
+            .to_string(),
+        )
+        .route(
+            &format!("GET {}", link("$deltatoken=m3")),
+            200,
+            None,
+            &serde_json::json!({ "value": [
+                    graph_message("AAMk1", "AQMkInbox", "Lunch?", true),
+                    { "id": "AAMk2", "@removed": { "reason": "deleted" } }
+                ],
+                "@odata.deltaLink": link("$deltatoken=m4") })
+            .to_string(),
+        )
+        .route(&delta("AQMkDrafts"), 200, None, &empty("AQMkDrafts"))
+        .route(&delta("AQMkSent"), 200, None, &empty("AQMkSent"))
+        .route(&delta("AQMkReceipts"), 200, None, &empty("AQMkReceipts"))
+}
+
+async fn graph_account(server: FakeServer) -> (Core<FakeServer>, Account) {
+    let mut core = core(server);
+    let component = wasmtime::component::Component::new(addons::engine(), GRAPH_PROVIDER).unwrap();
+    let manifest = include_str!("../../stillpost-graph-provider/addon.toml");
+    core.install(addons::Provider::load(manifest, &component, addons::Limits::PROVIDER).unwrap());
+    let account = core
+        .add_account("stillpost.graph", GRAPH, "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+    (core, account)
+}
+
+#[tokio::test]
+async fn syncs_an_outlook_account_from_graph_deltas() {
+    let (core, account) = graph_account(graph_server()).await;
+    let id = &account.id;
+
+    core.sync_account(id).await.unwrap();
+
+    assert_eq!(account.name, "jane@example.com");
+    assert_eq!(account.server, GRAPH);
+    let mailboxes = core.cache().mailboxes(id).unwrap();
+    let mailbox = |name: &str| mailboxes.iter().find(|m| m.name == name).unwrap();
+    assert_eq!(mailboxes.len(), 4);
+    assert_eq!(mailbox("Inbox").role, Some(stillpost_model::Role::Inbox));
+    assert_eq!(
+        mailbox("Sent Items").role,
+        Some(stillpost_model::Role::Sent)
+    );
+    assert_eq!(
+        mailbox("Inbox").parent,
+        None,
+        "the hidden root is no parent"
+    );
+    assert_eq!(mailbox("Receipts").parent.as_deref(), Some("AQMkInbox"));
+    let lunch = core.cache().email(id, "AAMk1").unwrap().unwrap();
+    assert_eq!(lunch.thread, "AAQkConv1");
+    assert_eq!(lunch.mailboxes, ["AQMkInbox"]);
+    assert!(!lunch.flags.seen);
+    assert_eq!(lunch.from[0].email, "joe@example.com");
+    assert_eq!(subject(&core, id, "AAMk2").as_deref(), Some("Invoice"));
+    let first = core
+        .http
+        .requests()
+        .into_iter()
+        .find(|(key, _)| key.contains("AQMkInbox/messages/delta?$select="))
+        .unwrap()
+        .0;
+    assert!(first.contains("&$filter=receivedDateTime%20ge%20"));
+
+    core.sync_account(id).await.unwrap();
+
+    assert!(core.cache().email(id, "AAMk1").unwrap().unwrap().flags.seen);
+    assert_eq!(subject(&core, id, "AAMk2"), None);
+    assert!(
+        core.cache()
+            .sync_state(id, "Email")
+            .unwrap()
+            .unwrap()
+            .contains("deltatoken=m4")
+    );
+}
+
+/// A message to send from the Graph account.
+fn graph_outgoing(draft: Option<&str>, reply_to: Option<&str>) -> addons::Outgoing {
+    addons::Outgoing {
+        message_id: "c3f1@example.com".to_owned(),
+        from: None,
+        to: vec![addons::store::Address {
+            name: None,
+            email: "joe@example.com".to_owned(),
+        }],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        subject: "Re: Lunch?".to_owned(),
+        text: "Noon works".to_owned(),
+        reply_to_email: reply_to.map(str::to_owned),
+        draft: draft.map(str::to_owned),
+    }
+}
+
+const FIND_SENT: &str = "GET https://graph.microsoft.com/v1.0/me/messages?$select=id,isDraft&$filter=internetMessageId%20eq%20%27%3Cc3f1%40example.com%3E%27";
+
+#[tokio::test]
+async fn flags_and_moves_a_message_on_graph() {
+    let server = graph_server()
+        .route(&format!("PATCH {GRAPH}/me/messages/AAMk1"), 200, None, "{}")
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMk1/move"),
+            201,
+            None,
+            r#"{"id":"AAMk1moved"}"#,
+        );
+    let (core, account) = graph_account(server).await;
+    let mut graph = core
+        .provider("stillpost.graph")
+        .unwrap()
+        .start(core.http.clone(), &account)
+        .await
+        .unwrap();
+
+    graph
+        .update(
+            "AAMk1",
+            &addons::EmailUpdate {
+                mailboxes: Some(vec!["AQMkArchive".to_owned()]),
+                seen: Some(true),
+                flagged: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+
+    let keys: Vec<_> = core
+        .http
+        .requests()
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    assert_eq!(
+        &keys[keys.len() - 2..],
+        [
+            format!("PATCH {GRAPH}/me/messages/AAMk1"),
+            format!("POST {GRAPH}/me/messages/AAMk1/move")
+        ]
+    );
+    let bodies = core.http.bodies.lock().unwrap();
+    assert!(bodies[bodies.len() - 2].contains(r#""flagStatus":"flagged""#));
+    assert!(bodies[bodies.len() - 2].contains(r#""isRead":true"#));
+    assert!(bodies[bodies.len() - 1].contains(r#""destinationId":"AQMkArchive""#));
+}
+
+#[tokio::test]
+async fn sends_a_reply_through_graph_exactly_once() {
+    let server = graph_server()
+        .route(FIND_SENT, 200, None, r#"{"value":[]}"#)
+        .route(
+            FIND_SENT,
+            200,
+            None,
+            r#"{"value":[{"id":"AAMkSent9","isDraft":false}]}"#,
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMk1/createReply"),
+            201,
+            None,
+            r#"{"id":"AAMkReply","isDraft":true}"#,
+        )
+        .route(
+            &format!("PATCH {GRAPH}/me/messages/AAMkReply"),
+            200,
+            None,
+            "{}",
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMkReply/send"),
+            202,
+            None,
+            "",
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMkOld/permanentDelete"),
+            404,
+            None,
+            r#"{"error":{"code":"ErrorItemNotFound","message":"Not found"}}"#,
+        );
+    let (core, account) = graph_account(server).await;
+    let mut graph = core
+        .provider("stillpost.graph")
+        .unwrap()
+        .start(core.http.clone(), &account)
+        .await
+        .unwrap();
+    let message = graph_outgoing(Some("AAMkOld"), Some("AAMk1"));
+
+    graph.submit(&message).await.unwrap();
+    graph.submit(&message).await.unwrap();
+
+    let sends = core
+        .http
+        .requests()
+        .iter()
+        .filter(|(key, _)| key.ends_with("/send"))
+        .count();
+    assert_eq!(sends, 1, "the retry found the sent message");
+    let bodies = core.http.bodies.lock().unwrap();
+    let patch = bodies.iter().find(|b| b.contains("Noon works")).unwrap();
+    assert!(patch.contains(r#""internetMessageId":"<c3f1@example.com>""#));
+    assert!(patch.contains(r#""contentType":"text""#));
+}
+
+#[tokio::test]
+async fn saves_a_draft_on_graph_and_drops_the_one_it_replaces() {
+    let server = graph_server()
+        .route(
+            &format!("POST {GRAPH}/me/messages"),
+            201,
+            None,
+            r#"{"id":"AAMkNew"}"#,
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMkOld/permanentDelete"),
+            204,
+            None,
+            "",
+        );
+    let (core, account) = graph_account(server).await;
+    let mut graph = core
+        .provider("stillpost.graph")
+        .unwrap()
+        .start(core.http.clone(), &account)
+        .await
+        .unwrap();
+
+    let id = graph
+        .save_draft(&graph_outgoing(Some("AAMkOld"), None))
+        .await
+        .unwrap();
+
+    assert_eq!(id, "AAMkNew");
+    assert!(
+        core.http
+            .requests()
+            .iter()
+            .any(|(key, _)| key == &format!("POST {GRAPH}/me/messages/AAMkOld/permanentDelete"))
+    );
+    assert!(graph.body("AAMkGone").await.unwrap().is_none());
 }

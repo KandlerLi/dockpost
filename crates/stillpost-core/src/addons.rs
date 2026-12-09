@@ -559,6 +559,7 @@ impl<T: Transport> HostState<T> {
             method: match request.method {
                 http::Method::Get => Method::Get,
                 http::Method::Post => Method::Post,
+                http::Method::Patch => Method::Patch,
             },
             url: url.clone(),
             authorization: (*access == Access::Account).then(|| self.credentials.authorization()),
