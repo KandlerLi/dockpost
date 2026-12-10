@@ -111,10 +111,12 @@ describe("actions between views", () => {
 
 describe("installing a package", () => {
   it("asks for a new add-on and for an update that asks for more, not for a plain update", () => {
-    const none = { newPermissions: [], newNetwork: [] };
-    expect(needsConsent({ installed: null, ...none })).toBe(true);
-    expect(needsConsent({ installed: "1.0.0", ...none })).toBe(false);
-    expect(needsConsent({ installed: "1.0.0", newPermissions: ["mail:send"], newNetwork: [] })).toBe(true);
-    expect(needsConsent({ installed: "1.0.0", newPermissions: [], newNetwork: ["api.example.com"] })).toBe(true);
+    const plain = { installed: "1.0.0", newPermissions: [], newNetwork: [], signed: true, keyChanged: false };
+    expect(needsConsent({ ...plain, installed: null })).toBe(true);
+    expect(needsConsent(plain)).toBe(false);
+    expect(needsConsent({ ...plain, newPermissions: ["mail:send"] })).toBe(true);
+    expect(needsConsent({ ...plain, newNetwork: ["api.example.com"] })).toBe(true);
+    expect(needsConsent({ ...plain, keyChanged: true })).toBe(true);
+    expect(needsConsent({ ...plain, signed: false })).toBe(true);
   });
 });

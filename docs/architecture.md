@@ -342,7 +342,8 @@ account's next sync starts a fresh instance.
 ### Distribution
 
 Today an add-on is installed from a package file (a zip archive with
-`addon.toml`, a view's files and a provider's `component.wasm`).
+`addon.toml`, a view's files, a provider's `component.wasm` and its author's
+`signature.minisig`, verified against the manifest's `key`; see ADR 7).
 `stillpost-addon` reads it before anything is stored: at most 32 MiB, 64 MiB
 unpacked (counted while reading, not taken from the archive), 1000 files, no
 absolute or `..` paths, no links, and the files the manifest's contracts need.

@@ -7,9 +7,10 @@ for an add-on of your own.
 ```sh
 npm install
 npm run build
-cd dist && zip -r ../org.example.today.zip .
+stillpost-package keygen author.key   # once; then add the printed key line to addon.toml
+stillpost-package pack dist --key author.key
 ```
 
-Then install `org.example.today.zip` in Stillpost under Settings → Add-ons →
+Then install `org.example.today-0.1.0.zip` in Stillpost under Settings → Add-ons →
 "Install from file…". `addon.toml` says what the add-on provides and asks for; see
 the main README's "Add-on manifest" and "Add-on packages".

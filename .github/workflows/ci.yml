@@ -31,10 +31,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Proves the SDK packages are enough for an add-on built outside this workspace.
-      - name: Build the example add-on from the packed SDK
-        run: scripts/build-example.sh
-
   rust:
     name: Rust
     runs-on: ubuntu-latest
@@ -63,6 +59,11 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+      # Proves the SDK packages are enough for an add-on built outside this workspace,
+      # and that stillpost-package signs what the app accepts.
+      - name: Build the example add-on from the packed SDK
+        run: scripts/build-example.sh
 
   integration:
     name: Integration (Stalwart)

@@ -1,0 +1,14 @@
+[package]
+name = "stillpost-package"
+description = "Packs and signs a Stillpost add-on: stillpost-package keygen, stillpost-package pack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+minisign = "0.11.0"
+stillpost-addon = { path = "../stillpost-addon" }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+# Only to give zip's deflate its pure-Rust backend.
+flate2 = "1.1.11"

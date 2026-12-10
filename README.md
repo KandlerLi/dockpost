@@ -25,7 +25,8 @@ The design, add-on model, security model and roadmap are in
 | --- | --- |
 | `ui/` | The shell UI (Svelte, TypeScript, Vite): rail, command palette, design tokens |
 | `crates/stillpost-app` | The desktop app (Tauri 2): window, CSP, capabilities, core commands |
-| `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions |
+| `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions; reading and verifying add-on packages |
+| `crates/stillpost-package` | `stillpost-package`, the command authors pack and sign their add-ons with |
 | `crates/stillpost-model` | The provider-neutral mail model: accounts, mailboxes, threads, emails, attachments |
 | `crates/stillpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
 | `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
@@ -76,20 +77,31 @@ add-on, which the rail shows as a silhouette in the theme's colours (draw it on 
 An add-on built outside this repository is installed from a package: a zip
 archive with `addon.toml` at its root, next to a view's built files
 (`index.html` and what it loads) and, for a provider, its component as
-`component.wasm`. From an add-on's build output:
+`component.wasm`, signed by its author
+([ADR 7](docs/decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md)).
+`stillpost-package` makes one:
 
 ```sh
-cd dist && zip -r ../org.example.notes.zip .
+cargo install --git https://github.com/KandlerLi/stillpost stillpost-package
+stillpost-package keygen ~/.config/stillpost/author.key   # once; asks for a password
+# put the printed key = "…" line into addon.toml, above its first [table]
+stillpost-package pack dist --key ~/.config/stillpost/author.key
 ```
+
+`pack` writes `<id>-<version>.zip` with `signature.minisig`, a signature over every
+other file, and checks the result as Stillpost will. Keep the secret key: updates
+must be signed with the same one. Without `--key` and without a `key` in the
+manifest, the package is unsigned.
 
 [`examples/today`](examples/today) is such an add-on, depending only on
 `@stillpost/sdk` and `@stillpost/components`; `scripts/build-example.sh` builds
-it in a folder outside this workspace from the packages as npm packs them, into
-`dist-examples/org.example.today.zip`.
+it in a folder outside this workspace from the packages as npm packs them and
+signs it with a key made for that build, into `dist-examples/org.example.today.zip`.
 
 Install it under Settings → Add-ons → "Install from file…". Stillpost shows what
 the add-on asks for and installs it only once you agree; an update asks again
-only when it asks for more. IDs starting with `stillpost.` are kept for the
+only when it asks for more or is signed by another key. An unsigned package
+installs only after a warning. IDs starting with `stillpost.` are kept for the
 built-in add-ons. Removing an add-on deletes its settings and its database; a
 provider can be removed once no account uses it.
 

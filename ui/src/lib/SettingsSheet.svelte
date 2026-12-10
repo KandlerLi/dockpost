@@ -107,6 +107,13 @@
     <section class="consent" aria-label={t("addons.consent", { title: s.title })}>
       <strong>{s.title}</strong>
       <span class="muted">{s.installed ? t("addons.update", { from: s.installed, to: s.version }) : s.version} · {s.id}</span>
+      {#if !s.signed}
+        <p class="warning" role="alert">{t("addons.unsigned")}</p>
+      {:else if s.keyChanged}
+        <p class="warning" role="alert">{t("addons.keyChanged", { key: s.key ?? "" })}</p>
+      {:else}
+        <span class="muted">{t("addons.signed", { key: s.key ?? "" })}</span>
+      {/if}
       <p>{t("addons.asks")}</p>
       <ul>
         {#each s.permissions as p (p)}
@@ -251,6 +258,13 @@
   }
   .file:focus-within span {
     outline: 2px solid var(--accent);
+  }
+  .warning {
+    margin: 6px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgb(192 57 43 / 0.1);
+    color: #c0392b;
   }
   .danger {
     color: #c0392b;

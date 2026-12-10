@@ -1572,6 +1572,7 @@ async fn an_installed_provider_serves_accounts_and_leaves_nothing_when_uninstall
             TEST_PROVIDER.to_vec(),
         )]
         .into(),
+        signed: false,
     };
     let tickets = "org.example.tickets";
 

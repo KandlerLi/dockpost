@@ -110,5 +110,8 @@
   "error.invalid-package": "Das ist kein Stillpost-Add-on-Paket ({detail})",
   "error.addon-files": "Die Dateien des Add-ons ließen sich nicht ändern ({detail})",
   "error.addon-in-use": "Konten nutzen dieses Add-on noch; entferne sie zuerst",
-  "error.built-in-addon": "Dieses Add-on gehört zu Stillpost und lässt sich nicht ersetzen oder entfernen"
+  "error.built-in-addon": "Dieses Add-on gehört zu Stillpost und lässt sich nicht ersetzen oder entfernen",
+  "addons.unsigned": "Nicht signiert: Niemand kann sagen, wer dieses Paket gemacht hat oder ob es verändert wurde. Installiere es nur, wenn du der Quelle vertraust.",
+  "addons.keyChanged": "Mit einem anderen Autorenschlüssel ({key}) signiert als die installierte Version. Installiere es nur, wenn du weißt, warum sich der Schlüssel geändert hat.",
+  "addons.signed": "Signiert mit dem Autorenschlüssel {key}"
 }

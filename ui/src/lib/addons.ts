@@ -161,6 +161,19 @@ export function tokens(style: CSSStyleDeclaration): ShellMessage {
   return { kind: "tokens", tokens: values, scheme };
 }
 
-/** Whether installing needs the user's consent: a new add-on, or an update that asks for more. */
-export const needsConsent = (summary: { installed: string | null; newPermissions: string[]; newNetwork: string[] }) =>
-  summary.installed === null || summary.newPermissions.length > 0 || summary.newNetwork.length > 0;
+/**
+ * Whether installing needs the user's consent: a new add-on, an update that asks for more,
+ * one signed by another key than the installed version, or any unsigned package.
+ */
+export const needsConsent = (summary: {
+  installed: string | null;
+  newPermissions: string[];
+  newNetwork: string[];
+  signed: boolean;
+  keyChanged: boolean;
+}) =>
+  summary.installed === null ||
+  summary.newPermissions.length > 0 ||
+  summary.newNetwork.length > 0 ||
+  summary.keyChanged ||
+  !summary.signed;

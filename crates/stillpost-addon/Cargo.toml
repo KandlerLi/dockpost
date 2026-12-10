@@ -9,8 +9,12 @@ repository.workspace = true
 [dependencies]
 # Only to give zip's deflate its pure-Rust backend.
 flate2 = "1.1.11"
+minisign-verify = "0.3.1"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 toml = "1.2.3"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+minisign = "0.11.0"

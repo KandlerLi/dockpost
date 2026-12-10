@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 mod package;
-pub use package::{COMPONENT, MAX_PACKAGE, Package, PackageError};
+pub use package::{COMPONENT, MAX_PACKAGE, Package, PackageError, SIGNATURE, signed_content};
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -28,11 +28,19 @@ pub struct Manifest {
     pub languages: Vec<Language>,
     #[serde(default)]
     pub contributes: Contributes,
+    /// The author's Ed25519 public key in minisign's format, which signs the package.
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let manifest: Self = toml::from_str(text)?;
+        if let Some(key) = &manifest.key
+            && minisign_verify::PublicKey::from_base64(key).is_err()
+        {
+            return Err(Error::InvalidKey(key.clone()));
+        }
         let provides_view = manifest
             .provides
             .iter()
@@ -87,6 +95,8 @@ pub enum Error {
     IncompleteDomains,
     #[error("two actions share the ID {0}")]
     DuplicateAction(String),
+    #[error("not a minisign Ed25519 public key: {0:?}")]
+    InvalidKey(String),
     #[error("an add-on with a view needs [contributes.rail] with its icon and title")]
     NoRail,
     #[error("the icon must be an .svg or .png file inside the add-on: {0:?}")]

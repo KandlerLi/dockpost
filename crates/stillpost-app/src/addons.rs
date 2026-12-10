@@ -60,7 +60,17 @@ pub struct AddonSummary {
     /// What it asks for beyond the installed version; all of it for a new add-on.
     new_permissions: Vec<&'static str>,
     new_network: Vec<String>,
+    /// Whether its author's signature verified; unsigned packages install after a warning.
+    signed: bool,
+    /// The author's key, shortened for the dialog.
+    key: Option<String>,
+    /// An update whose key differs from the installed version's, which is asked like a new
+    /// add-on.
+    key_changed: bool,
 }
+
+/// Keys whose packages are refused; the registry fills this list later (#41).
+const REVOKED_KEYS: &[&str] = &[];
 
 /// An add-on in the settings' list.
 #[derive(Debug, Serialize)]
@@ -179,6 +189,9 @@ impl Addons {
                 "IDs starting with {RESERVED} are kept for the add-ons that come with Stillpost"
             )));
         }
+        if m.key.as_deref().is_some_and(|k| REVOKED_KEYS.contains(&k)) {
+            return Err(invalid_package("its author's key was revoked"));
+        }
         let installed = self.manifest(m.id.as_str());
         let permissions: Vec<_> = m.permissions.iter().map(|p| p.as_str()).collect();
         let network: Vec<_> = m.network.iter().map(|h| h.as_str().to_owned()).collect();
@@ -215,6 +228,12 @@ impl Addons {
                 .collect(),
             permissions,
             network,
+            signed: package.signed,
+            key: m
+                .key
+                .as_ref()
+                .map(|k| format!("{}…{}", &k[..6], &k[k.len() - 6..])),
+            key_changed: installed.as_ref().is_some_and(|i| i.key != m.key),
         };
         Ok((package, summary))
     }

@@ -104,6 +104,9 @@ export interface AddonSummary {
   installed: string | null;
   newPermissions: string[];
   newNetwork: string[];
+  signed: boolean;
+  key: string | null;
+  keyChanged: boolean;
 }
 
 export interface InstalledAddon {
