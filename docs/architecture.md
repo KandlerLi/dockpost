@@ -302,7 +302,9 @@ event. `shell.palette` opens the palette. The SDK sends it on Ctrl/Cmd K,
 because key presses inside a view's frame never reach the shell. A view has
 no `localStorage` of its own (its origin is opaque), so the core keeps its
 settings: `storage.get` and `storage.set` need no permission and see only
-the calling add-on's keys, up to 1000 keys and 1 MiB per add-on.
+the calling add-on's keys, up to 1000 keys and 1 MiB per add-on. Built-in views
+run the same way; a faster path into the shell's DOM was measured and declined
+([ADR 6](decisions/0006-every-add-on-view-runs-in-an-iframe.md)).
 
 **How views work together.** A view never imports another add-on. Its
 manifest declares what it does with data from others, as
@@ -617,6 +619,4 @@ real test of the add-on API.
 
 - Stalwart calendar access: JMAP for Calendars or CalDAV, depending on the
   server version.
-- Whether trusted first-party add-ons may render in the shell's DOM for speed,
-  or every add-on UI always runs in an iframe.
 - Who operates the registry and holds the signing keys.
