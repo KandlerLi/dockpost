@@ -17,8 +17,8 @@
     "build:addons": "node scripts/build-addons.js"
   },
   "dependencies": {
-    "@stillpost/components": "0.1.0",
-    "@stillpost/sdk": "0.1.0",
+    "@stillpost/components": "1.0.0",
+    "@stillpost/sdk": "1.0.0",
     "@tauri-apps/api": "2.13.0"
   },
   "devDependencies": {

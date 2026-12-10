@@ -1,6 +1,6 @@
 {
   "name": "@stillpost/components",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Svelte components for Stillpost add-on views, styled by the shell's design tokens",
   "license": "MPL-2.0",
   "repository": {

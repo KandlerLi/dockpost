@@ -1,6 +1,6 @@
 {
   "name": "@stillpost/sdk",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "What Stillpost add-on views use to reach the core: typed calls, events and design tokens",
   "license": "MPL-2.0",
   "repository": {

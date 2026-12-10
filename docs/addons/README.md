@@ -9,6 +9,9 @@ Everything Stillpost shows or connects to is an add-on. There are two kinds:
   and serves their mail, calendars or tasks from a server. JMAP and Outlook.com are
   providers. See [Writing a provider](providers.md).
 
+Both are written against contracts that stay compatible within a major version; see
+[Versioning](versioning.md).
+
 This page walks through a view, from an empty folder to an installed package. Two
 working examples go with it:
 
@@ -29,7 +32,7 @@ npm run build        # writes dist/, with addon.toml copied in
 `@stillpost/sdk` and `@stillpost/components` ship TypeScript and Svelte source, so a
 view needs a bundler such as Vite or esbuild. They are not on npm yet: outside this
 repository, run `npm pack` in `packages/sdk` and `packages/components` and install the
-tarballs (`npm install ../stillpost-sdk-0.1.0.tgz`).
+tarballs (`npm install ../stillpost-sdk-1.0.0.tgz`).
 
 The page connects to the shell first, then renders:
 
