@@ -355,7 +355,9 @@ that accounts still use is refused. Planned:
 
 - A registry as a Git repository: a JSON index updated by pull request; the
   app installs from it.
-- Add-ons are signed. The app shows requested permissions before install.
+- Add-ons are signed by their authors, and the registry pins each add-on's
+  key ([ADR 7](decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md)).
+  The app shows requested permissions before install.
 - An update that requests new permissions needs the user's consent again;
   until then the old version keeps running.
 - A "verified" badge for reviewed add-ons; review is not required to publish.
@@ -619,4 +621,3 @@ real test of the add-on API.
 
 - Stalwart calendar access: JMAP for Calendars or CalDAV, depending on the
   server version.
-- Who operates the registry and holds the signing keys.
