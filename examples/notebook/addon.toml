@@ -1,0 +1,10 @@
+id       = "org.example.notebook"
+version  = "0.1.0"
+provides = ["tasks.store"]
+
+# Addresses at notebook.example set up a notebook; the server is never contacted.
+[contributes.account]
+discovery = ["domains"]
+domains   = ["notebook.example"]
+server    = "https://notebook.example"
+sign-in   = ["password"]

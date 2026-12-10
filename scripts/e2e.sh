@@ -11,6 +11,8 @@ target="$root/target/e2e"
 
 # Its own target folder: the embedded UI needs other Tauri features than `tauri dev`.
 CARGO_TARGET_DIR="$target" npx tauri build --debug --no-bundle
+# The examples the add-on docs walk through, as an outside author builds them.
+scripts/build-example.sh >/dev/null
 
 # Packages to install: signed, signed by another key, unsigned, and tampered with.
 fixtures="$target/fixtures"

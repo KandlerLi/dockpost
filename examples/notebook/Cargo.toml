@@ -1,0 +1,13 @@
+[package]
+name = "notebook-provider"
+description = "An example provider add-on: task lists kept in its own database, no server needed"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64.0"

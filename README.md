@@ -41,74 +41,31 @@ The design, add-on model, security model and roadmap are in
 | `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, turning an email into an event or task through other views' actions, keyboard shortcuts (J/K, E, Z, U, S, F) |
 | `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
 | `examples/today` | A sample outside add-on, built from the packed SDK packages only: today's events and the tasks due |
+| `examples/notebook` | A sample provider add-on: task lists kept in its own database, no server needed |
 | `addons/tasks` | The default tasks view, filling the `tasks.view` slot through the SDK only: tasks due today across lists, every list of every account, adding, completing, starring and editing tasks (title, notes, due day), keyboard shortcuts (N, T, J/K, X, E) |
 
-The remaining core services and the first add-ons follow in phase 1.
 
-## Add-on manifest
+## Writing add-ons
 
-```toml
-id          = "org.example.inbox-zero"
-version     = "0.3.0"
-provides    = ["mail.view"]
-requires    = ["mail.store ^1"]
-permissions = ["mail:read", "mail:write", "notifications"]
-network     = []            # hosts the add-on may reach through the core
-
-[contributes]
-rail     = { icon = "inbox.svg", title = "Inbox Zero" }
-commands = ["snooze", "archive-all"]
-settings = "settings.json"
-
-[[contributes.actions]]     # what other views can hand this one
-id      = "snooze-email"
-title   = "Snooze"
-titles  = { de = "Zurückstellen" }
-accepts = "email"
-```
-
-Unknown fields and unknown permissions are rejected. Network hosts are plain
-hostnames: no scheme, port or wildcard. An add-on with a view needs
-`[contributes.rail]`: its title and an icon, an `.svg` or `.png` file inside the
-add-on, which the rail shows as a silhouette in the theme's colours (draw it on a
-24×24 grid, its shape opaque and the rest transparent).
-
-## Add-on packages
-
-An add-on built outside this repository is installed from a package: a zip
-archive with `addon.toml` at its root, next to a view's built files
-(`index.html` and what it loads) and, for a provider, its component as
-`component.wasm`, signed by its author
-([ADR 7](docs/decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md)).
-`stillpost-package` makes one:
-
-```sh
-cargo install --git https://github.com/KandlerLi/stillpost stillpost-package
-stillpost-package keygen ~/.config/stillpost/author.key   # once; asks for a password
-# put the printed key = "…" line into addon.toml, above its first [table]
-stillpost-package pack dist --key ~/.config/stillpost/author.key
-```
-
-`pack` writes `<id>-<version>.zip` with `signature.minisig`, a signature over every
-other file, and checks the result as Stillpost will. Keep the secret key: updates
-must be signed with the same one. Without `--key` and without a `key` in the
-manifest, the package is unsigned.
+[docs/addons](docs/addons/README.md) is the guide for add-on authors: the manifest,
+permissions, the sandbox, a view's lifecycle, packaging and signing. Alongside it are
+the [SDK reference](docs/addons/sdk.md) and [Writing a provider](docs/addons/providers.md).
 
 Settings installs a package from a file, or from the add-on registry under
 *Available add-ons*. [`registry/`](registry) holds the registry's index and how
 to list an add-on there.
 
-[`examples/today`](examples/today) is such an add-on, depending only on
-`@stillpost/sdk` and `@stillpost/components`; `scripts/build-example.sh` builds
-it in a folder outside this workspace from the packages as npm packs them and
-signs it with a key made for that build, into `dist-examples/org.example.today.zip`.
+Two examples go with the guide: [`examples/today`](examples/today), a view
+built only from `@stillpost/sdk` and `@stillpost/components`, and
+[`examples/notebook`](examples/notebook), a provider. `scripts/build-example.sh`
+builds both the way an outside author would and signs them with a key made for
+that build, into `dist-examples/`.
 
-Install it under Settings → Add-ons → "Install from file…". Stillpost shows what
+Install a package under Settings → Add-ons → "Install from file…". Stillpost shows what
 the add-on asks for and installs it only once you agree; an update asks again
 only when it asks for more or is signed by another key. An unsigned package
-installs only after a warning. IDs starting with `stillpost.` are kept for the
-built-in add-ons. Removing an add-on deletes its settings and its database; a
-provider can be removed once no account uses it.
+installs only after a warning. Removing an add-on deletes its settings and its
+database; a provider can be removed once no account uses it.
 
 ## Development
 
