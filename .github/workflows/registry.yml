@@ -34,7 +34,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if git show "$BASE:registry/index.json" > "$RUNNER_TEMP/previous.json" 2>/dev/null; then
-            cargo run --locked -q -p stillpost-package -- check-index registry/index.json --previous "$RUNNER_TEMP/previous.json"
+            cargo run --locked -q -p dockpost-package -- check-index registry/index.json --previous "$RUNNER_TEMP/previous.json"
           else
-            cargo run --locked -q -p stillpost-package -- check-index registry/index.json
+            cargo run --locked -q -p dockpost-package -- check-index registry/index.json
           fi

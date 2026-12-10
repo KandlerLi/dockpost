@@ -1,4 +1,4 @@
-import { StillpostError, errorText, translate } from "@stillpost/sdk";
+import { DockpostError, errorText, translate } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
 import de from "../locales/de.json";
@@ -16,7 +16,7 @@ describe("Mail Classic strings", () => {
 
   it("show a refused send in German", () => {
     const t = translate({ en, de }, "de");
-    const refused = new StillpostError({
+    const refused = new DockpostError({
       code: "provider",
       message: "forbiddenToSend: quota",
       values: { detail: "forbiddenToSend: quota" },

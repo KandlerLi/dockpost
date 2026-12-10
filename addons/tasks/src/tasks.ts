@@ -1,4 +1,4 @@
-import type { Task, TaskList } from "@stillpost/sdk";
+import type { Task, TaskList } from "@dockpost/sdk";
 
 /** What the main pane shows: the tasks due by today, or one list. */
 export type Selection = { kind: "today" } | { kind: "list"; account: string; id: string };

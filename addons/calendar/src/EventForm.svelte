@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { Button } from "@stillpost/components";
-  import type { Calendar, CalendarEvent, Scope, Stillpost } from "@stillpost/sdk";
+  import { Button } from "@dockpost/components";
+  import type { Calendar, CalendarEvent, Scope, Dockpost } from "@dockpost/sdk";
   import { onMount } from "svelte";
 
   import { errorMessage, t } from "./i18n.svelte";
   import { calendarKey, detailsOf, type Draft } from "./time";
 
   let {
-    stillpost,
+    dockpost,
     calendars,
     event,
     draft: initial,
     onclose,
   }: {
-    stillpost: Stillpost;
+    dockpost: Dockpost;
     calendars: Calendar[];
     /** The event being edited; null for a new one. */
     event: CalendarEvent | null;
@@ -44,9 +44,9 @@
     busy = true;
     try {
       if (event) {
-        await stillpost.calendar.update({ account: event.account, id: event.id, event: result.event, scope: event.series ? scope : "series" });
+        await dockpost.calendar.update({ account: event.account, id: event.id, event: result.event, scope: event.series ? scope : "series" });
       } else {
-        await stillpost.calendar.create(result);
+        await dockpost.calendar.create(result);
       }
       onclose("saved");
     } catch (e) {
@@ -59,7 +59,7 @@
     if (!event) return;
     busy = true;
     try {
-      await stillpost.calendar.remove({ account: event.account, id: event.id, scope: event.series ? scope : "series" });
+      await dockpost.calendar.remove({ account: event.account, id: event.id, scope: event.series ? scope : "series" });
       onclose("removed");
     } catch (e) {
       error = errorMessage(e);

@@ -5,20 +5,20 @@
 
 ## Context
 
-Stillpost is open source and is meant to grow an ecosystem of third-party
-add-ons. The licence has to keep improvements to Stillpost itself open while
+Dockpost is open source and is meant to grow an ecosystem of third-party
+add-ons. The licence has to keep improvements to Dockpost itself open while
 letting add-on authors choose their own licence.
 
 Options considered: MPL-2.0, Apache-2.0, AGPL-3.0.
 
 ## Decision
 
-Stillpost is licensed under the Mozilla Public License 2.0.
+Dockpost is licensed under the Mozilla Public License 2.0.
 
 ## Consequences
 
-- Changes to Stillpost's own files stay open source (file-level copyleft).
-- Add-ons talk to Stillpost only through its contracts and may use any
+- Changes to Dockpost's own files stay open source (file-level copyleft).
+- Add-ons talk to Dockpost only through its contracts and may use any
   licence, including proprietary ones.
 - Dependencies must carry a licence compatible with MPL-2.0; `deny.toml`
   enforces an allow list in CI.

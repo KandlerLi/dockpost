@@ -1,5 +1,5 @@
-import { errorText } from "@stillpost/sdk/i18n";
-import type { ErrorInfo } from "@stillpost/sdk/protocol";
+import { errorText } from "@dockpost/sdk/i18n";
+import type { ErrorInfo } from "@dockpost/sdk/protocol";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { type AddonView, type CoreCall, isErrorInfo } from "./addons";

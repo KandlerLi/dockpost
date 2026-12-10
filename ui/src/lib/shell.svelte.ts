@@ -1,4 +1,4 @@
-import type { ShellMessage } from "@stillpost/sdk/protocol";
+import type { ShellMessage } from "@dockpost/sdk/protocol";
 
 import type { AddonView } from "./addons";
 import type { Command } from "./commands";

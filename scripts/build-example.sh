@@ -10,18 +10,18 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 cp -R "$root/examples/today/." "$work/"
-key=$(cargo run -q --manifest-path "$root/Cargo.toml" -p stillpost-package -- \
+key=$(cargo run -q --manifest-path "$root/Cargo.toml" -p dockpost-package -- \
   keygen "$work/example.key" --unencrypted | sed -n 's/^key = //p')
 { echo "key = $key"; cat "$work/addon.toml"; } > "$work/addon.toml.signed"
 mv "$work/addon.toml.signed" "$work/addon.toml"
-(cd "$root" && npm pack --silent --pack-destination "$work" -w @stillpost/sdk -w @stillpost/components >/dev/null)
+(cd "$root" && npm pack --silent --pack-destination "$work" -w @dockpost/sdk -w @dockpost/components >/dev/null)
 
 cd "$work"
-npm install --no-audit --no-fund --loglevel=error ./stillpost-sdk-*.tgz ./stillpost-components-*.tgz
+npm install --no-audit --no-fund --loglevel=error ./dockpost-sdk-*.tgz ./dockpost-components-*.tgz
 npm run build --silent
 
 mkdir -p "$root/dist-examples"
-cargo run -q --manifest-path "$root/Cargo.toml" -p stillpost-package -- \
+cargo run -q --manifest-path "$root/Cargo.toml" -p dockpost-package -- \
   pack dist --key example.key --out "$root/dist-examples/org.example.today.zip"
 
 # The provider: its manifest and its component, nothing else.
@@ -31,5 +31,5 @@ mkdir -p "$provider"
 # From the workspace, so rustup picks rust-toolchain.toml and its wasm32-wasip2 target.
 (cd "$root" && cargo build -q --locked --release --target wasm32-wasip2 -p notebook-provider)
 cp "$root/target/wasm32-wasip2/release/notebook_provider.wasm" "$provider/component.wasm"
-cargo run -q --manifest-path "$root/Cargo.toml" -p stillpost-package -- \
+cargo run -q --manifest-path "$root/Cargo.toml" -p dockpost-package -- \
   pack "$provider" --key example.key --out "$root/dist-examples/org.example.notebook.zip"

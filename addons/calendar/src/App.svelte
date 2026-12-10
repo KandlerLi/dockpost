@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { Button, Toast } from "@stillpost/components";
-  import { type Calendar, type CalendarEvent, type Command, type EmailData, emailNote, type Stillpost } from "@stillpost/sdk";
+  import { Button, Toast } from "@dockpost/components";
+  import { type Calendar, type CalendarEvent, type Command, type EmailData, emailNote, type Dockpost } from "@dockpost/sdk";
   import { onMount } from "svelte";
 
   import EventForm from "./EventForm.svelte";
   import { errorMessage, lang, t } from "./i18n.svelte";
   import { addDays, allDayOn, bounds, calendarKey, type Draft, draftFor, layoutDay, startOfDay, startOfWeek } from "./time";
 
-  let { stillpost }: { stillpost: Stillpost } = $props();
+  let { dockpost }: { dockpost: Dockpost } = $props();
 
   /** Pixels per hour in the time grid. */
   const HOUR = 48;
@@ -34,9 +34,9 @@
 
   async function load() {
     try {
-      calendars = await stillpost.calendar.calendars();
+      calendars = await dockpost.calendar.calendars();
       const to = addDays(first, days.length);
-      events = await stillpost.calendar.events({ from: first.toISOString(), to: to.toISOString() });
+      events = await dockpost.calendar.events({ from: first.toISOString(), to: to.toISOString() });
       error = null;
     } catch (e) {
       error = errorMessage(e);
@@ -52,7 +52,7 @@
   async function toggle(calendar: Calendar) {
     const key = keyOf(calendar);
     hidden = hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key];
-    await stillpost.storage.set("hidden", hidden).catch((e) => (error = errorMessage(e)));
+    await dockpost.storage.set("hidden", hidden).catch((e) => (error = errorMessage(e)));
   }
 
   const defaultCalendar = () => {
@@ -114,20 +114,20 @@
   }
 
   onMount(() => {
-    stillpost.storage
+    dockpost.storage
       .get<string[]>("hidden")
       .then((stored) => (hidden = stored ?? []))
       .catch(() => {});
     const registerCommands = () => {
       const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
-      stillpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
+      dockpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
     };
     registerCommands();
-    const offLanguage = stillpost.on("language", registerCommands);
-    const offSync = stillpost.on("calendar.synced", () => void load());
-    const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
+    const offLanguage = dockpost.on("language", registerCommands);
+    const offSync = dockpost.on("calendar.synced", () => void load());
+    const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
     // Another view's email becomes a new event at the next half hour, saved only once confirmed.
-    const offAction = stillpost.on("action", async ({ id, data }) => {
+    const offAction = dockpost.on("action", async ({ id, data }) => {
       if (id !== "create-event") return;
       if (!calendars.length) await load();
       create();
@@ -249,7 +249,7 @@
 </div>
 
 {#if editing}
-  <EventForm {stillpost} {calendars} event={editing.event} draft={editing.draft} onclose={closed} />
+  <EventForm {dockpost} {calendars} event={editing.event} draft={editing.draft} onclose={closed} />
 {/if}
 {#if toast}<Toast>{toast}</Toast>{/if}
 

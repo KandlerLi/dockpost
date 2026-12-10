@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { Button } from "@stillpost/components";
-  import type { OutgoingMessage, Stillpost } from "@stillpost/sdk";
+  import { Button } from "@dockpost/components";
+  import type { OutgoingMessage, Dockpost } from "@dockpost/sdk";
 
   import { formatRecipients, parseRecipients } from "./addresses";
   import { errorMessage, t } from "./i18n.svelte";
 
   let {
-    stillpost,
+    dockpost,
     account,
     draft = $bindable(),
     message,
     onclose,
   }: {
-    stillpost: Stillpost;
+    dockpost: Dockpost;
     account: string;
     draft?: string;
     message: OutgoingMessage;
@@ -52,7 +52,7 @@
 
   async function save() {
     clearTimeout(timer);
-    const saved = await stillpost.mail.saveDraft({ account, draft, message: current().message });
+    const saved = await dockpost.mail.saveDraft({ account, draft, message: current().message });
     draft = saved.id;
     status = t("compose.saved");
   }
@@ -76,7 +76,7 @@
     busy = true;
     try {
       await save();
-      const { queued } = await stillpost.mail.send({ account, draft: draft! });
+      const { queued } = await dockpost.mail.send({ account, draft: draft! });
       onclose({ sent: true, queued });
     } catch (e) {
       error = errorMessage(e);
@@ -97,7 +97,7 @@
   async function discard() {
     clearTimeout(timer);
     try {
-      if (draft) await stillpost.mail.discardDraft({ account, draft });
+      if (draft) await dockpost.mail.discardDraft({ account, draft });
       onclose({ discarded: true });
     } catch (e) {
       error = errorMessage(e);

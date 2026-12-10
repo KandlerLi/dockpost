@@ -1,4 +1,4 @@
-// Against the server scripts/stalwart-test-server.sh starts; skipped unless STILLPOST_E2E_STALWART is set.
+// Against the server scripts/stalwart-test-server.sh starts; skipped unless DOCKPOST_E2E_STALWART is set.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
@@ -6,10 +6,10 @@ import { By, launch, until } from "./app.mjs";
 
 const SERVER = "http://localhost:8080";
 const USER = "jane@example.com";
-const PASSWORD = process.env.STILLPOST_STALWART_PASSWORD ?? "stillpost-test";
+const PASSWORD = process.env.DOCKPOST_STALWART_PASSWORD ?? "dockpost-test";
 const SUBJECT = `Planning meeting ${Date.now()}`;
 const TASK = `Water the plants ${Date.now()}`;
-const skip = !process.env.STILLPOST_E2E_STALWART && "needs STILLPOST_E2E_STALWART and the Stalwart test server";
+const skip = !process.env.DOCKPOST_E2E_STALWART && "needs DOCKPOST_E2E_STALWART and the Stalwart test server";
 
 let app;
 let driver;

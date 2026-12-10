@@ -9,7 +9,7 @@ describe("filterCommands", () => {
   const commands = [
     command("theme-dark", "Theme: Dark"),
     command("theme-light", "Theme: Light"),
-    command("about", "About Stillpost"),
+    command("about", "About Dockpost"),
   ];
 
   it("returns everything for an empty query", () => {

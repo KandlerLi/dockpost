@@ -53,7 +53,7 @@ test("an unsigned package warns before it installs", async () => {
 
 test("a tampered package is refused", async () => {
   await pick("tampered");
-  await byText(driver, "This is not a Stillpost add-on package");
+  await byText(driver, "This is not a Dockpost add-on package");
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
 });
 

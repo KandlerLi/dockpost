@@ -1,4 +1,4 @@
-import type { Task, TaskList } from "@stillpost/sdk";
+import type { Task, TaskList } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
 import { dueState, shown, targetList } from "./tasks";

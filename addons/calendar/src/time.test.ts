@@ -1,4 +1,4 @@
-import type { CalendarEvent } from "@stillpost/sdk";
+import type { CalendarEvent } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
 import { allDayOn, calendarKey, detailsOf, draftFor, layoutDay, startOfWeek } from "./time";

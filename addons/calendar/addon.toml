@@ -1,4 +1,4 @@
-id          = "stillpost.calendar"
+id          = "dockpost.calendar"
 version     = "0.1.0"
 provides    = ["calendar.view"]
 requires    = ["calendar.store ^1"]

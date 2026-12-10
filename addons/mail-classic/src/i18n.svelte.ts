@@ -1,4 +1,4 @@
-import { errorText, translate } from "@stillpost/sdk";
+import { errorText, translate } from "@dockpost/sdk";
 
 import de from "../locales/de.json";
 import en from "../locales/en.json";

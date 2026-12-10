@@ -1,6 +1,6 @@
 # Architecture
 
-Stillpost is an open-source, cross-platform mail client with a deliberately
+Dockpost is an open-source, cross-platform mail client with a deliberately
 small core: everything a user sees, including the mail view itself, is an
 add-on that can be disabled, removed or replaced. Out of the box it is a
 lightweight, focused mail client; users extend it as far as they want.
@@ -192,7 +192,7 @@ sign-in   = ["browser"]
 [contributes.account.oauth]
 authorization-endpoint = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
 token-endpoint         = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
-client-id              = "…"   # the app registered for Stillpost
+client-id              = "…"   # the app registered for Dockpost
 scopes                 = [
     "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "Tasks.ReadWrite",
     "offline_access",
@@ -210,7 +210,7 @@ the account list; mail syncs only while `mail.store` is on.
 
 ### Manifest
 
-Every add-on declares itself in `addon.toml`; `crates/stillpost-addon` parses
+Every add-on declares itself in `addon.toml`; `crates/dockpost-addon` parses
 and validates it.
 
 ```toml
@@ -241,7 +241,7 @@ with it. The shell keeps the choice in its own storage. Views get it in the
 looks strings up with English as the fallback, including plural forms.
 Every error the core sends carries a stable `code` (such as `unreachable` or
 `not-permitted`), the `values` its message names, and the English `message`.
-The SDK rejects with a `StillpostError` holding all three, and `errorText()`
+The SDK rejects with a `DockpostError` holding all three, and `errorText()`
 shows the catalog's `error.<code>` string, or the English message for a code
 the add-on does not translate. A `detail` value comes from a lower layer, such
 as the server's own reason, and stays as the server wrote it.
@@ -279,7 +279,7 @@ and, if the user chooses, its local data.
 ### Sandbox
 
 - **UI** runs in a sandboxed iframe (no same-origin, strict CSP) and talks to
-  the core over typed RPC through the SDK (`@stillpost/sdk`).
+  the core over typed RPC through the SDK (`@dockpost/sdk`).
 - **Logic** runs as WebAssembly with no ambient access: no filesystem, no
   sockets. Network goes through the core, limited to the hosts in the
   manifest.
@@ -287,7 +287,7 @@ and, if the user chooses, its local data.
   from the core.
 
 **How views are isolated.** The app serves each add-on's files under its own
-scheme (`stillpost-addon:`), with a CSP that allows only that add-on's files,
+scheme (`dockpost-addon:`), with a CSP that allows only that add-on's files,
 no network and embedding only by the shell. The shell loads a view in an
 iframe with `sandbox="allow-scripts"`, so it has an opaque origin: no access
 to the shell, its storage or Tauri's IPC, which is injected into the shell's
@@ -344,7 +344,7 @@ account's next sync starts a fresh instance.
 Today an add-on is installed from a package file (a zip archive with
 `addon.toml`, a view's files, a provider's `component.wasm` and its author's
 `signature.minisig`, verified against the manifest's `key`; see ADR 7).
-`stillpost-addon` reads it before anything is stored: at most 32 MiB, 64 MiB
+`dockpost-addon` reads it before anything is stored: at most 32 MiB, 64 MiB
 unpacked (counted while reading, not taken from the archive), 1000 files, no
 absolute or `..` paths, no links, and the files the manifest's contracts need.
 The app keeps the archive as `addons/packages/<id>.zip` in its data directory
@@ -362,7 +362,7 @@ that accounts still use is refused. Planned:
 - An update that requests new permissions needs the user's consent again;
   until then the old version keeps running.
 - A "verified" badge for reviewed add-ons; review is not required to publish.
-- Stillpost is licensed under MPL-2.0 ([ADR 1](decisions/0001-licence-mpl-2.0.md)).
+- Dockpost is licensed under MPL-2.0 ([ADR 1](decisions/0001-licence-mpl-2.0.md)).
   Add-ons talk to it only through its contracts, so they may use any licence.
 
 ## Providers
@@ -387,7 +387,7 @@ personal Microsoft accounts, as a public client with a loopback redirect;
 [outlook.md](outlook.md) describes the registration. Personal accounts need no admin consent. EWS is
 not used; Microsoft is retiring it in Exchange Online.
 
-**How the Graph provider maps mail.** `crates/stillpost-graph-provider`
+**How the Graph provider maps mail.** `crates/dockpost-graph-provider`
 serves an account from the API root (`https://graph.microsoft.com/v1.0`):
 
 - Folders come from `mailFolders/delta`, listed in full on every sync; roles
@@ -460,14 +460,14 @@ every privileged action.
 core fetches the body through the provider and sanitizes the HTML with
 ammonia: scripts, event handlers, forms, frames, `<base>`, `<meta>` and
 `<link>` go, and so does every URL attribute except a link's `href` and an
-image's `src`. Each link is rewritten to `stillpost-message://localhost/link?to=…`.
+image's `src`. Each link is rewritten to `dockpost-message://localhost/link?to=…`.
 A click on it reaches the app, which answers 204, so the frame stays put. The
 shell then shows the real target, with a warning for internationalised
 (`xn--`) domains, and opens only `http`, `https` and `mailto` links. Remote
 images are removed unless the sender is trusted, and the view is told so it
 can offer to trust the sender (`mail.allowRemoteContent`, which needs
 `mail:write`). The rendered page is kept under a random token, and the app
-serves it as `stillpost-message://localhost/<token>` with a CSP that allows
+serves it as `dockpost-message://localhost/<token>` with a CSP that allows
 inline styles and `data:` images only, plus HTTPS images for a trusted
 sender. What markup filtering misses, such as `url()` in CSS, the CSP
 refuses. The view loads the page in a nested iframe with `sandbox=""`.
@@ -547,7 +547,7 @@ sync engine keeps that cache in step with each provider.
 
 Each account has one background watcher in the core. The provider component
 works out what changed and returns it in the neutral model of the
-`stillpost:provider/mail-store` contract; the core stores it and runs the push
+`dockpost:provider/mail-store` contract; the core stores it and runs the push
 connection. For JMAP it works like this:
 
 1. **First sync:** all mailboxes and the newest 500 email summaries, in one

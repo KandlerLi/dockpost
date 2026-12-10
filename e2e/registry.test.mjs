@@ -12,7 +12,7 @@ let driver;
 let server;
 
 /** The index the app reads: Notes 1.0.0 and a verified 1.1.0 that asks to change tasks. */
-/** A key as `stillpost-package keygen` prints it, quoted for addon.toml. */
+/** A key as `dockpost-package keygen` prints it, quoted for addon.toml. */
 const key = (name) => readFileSync(`${fixtures}/${name}.pub`, "utf8").trim().replaceAll('"', "");
 
 function index(base) {
@@ -47,7 +47,7 @@ before(async () => {
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  process.env.STILLPOST_REGISTRY = `http://127.0.0.1:${server.address().port}/index.json`;
+  process.env.DOCKPOST_REGISTRY = `http://127.0.0.1:${server.address().port}/index.json`;
   app = await launch();
   driver = app.driver;
   await driver.findElement(By.css('nav.rail button[title="Settings"]')).click();

@@ -1,7 +1,7 @@
 {
-  "name": "@stillpost/components",
+  "name": "@dockpost/components",
   "version": "1.0.0",
-  "description": "Svelte components for Stillpost add-on views, styled by the shell's design tokens",
+  "description": "Svelte components for Dockpost add-on views, styled by the shell's design tokens",
   "license": "MPL-2.0",
   "repository": {
     "type": "git",

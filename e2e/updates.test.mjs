@@ -25,8 +25,8 @@ before(async () => {
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  process.env.STILLPOST_UPDATE_URL = `http://127.0.0.1:${server.address().port}/latest.json`;
-  process.env.STILLPOST_UPDATE_KEY = readFileSync(`${fixtures}/updater.key.pub`, "utf8").trim();
+  process.env.DOCKPOST_UPDATE_URL = `http://127.0.0.1:${server.address().port}/latest.json`;
+  process.env.DOCKPOST_UPDATE_KEY = readFileSync(`${fixtures}/updater.key.pub`, "utf8").trim();
   app = await launch();
   driver = app.driver;
 });
@@ -38,7 +38,7 @@ after(async () => {
 
 test("a newer release shows at start, and a package that does not match its signature is refused", async () => {
   const notice = await driver.wait(until.elementLocated(By.css('section[aria-label="Update"]')), 15_000);
-  assert.match(await notice.getText(), /Stillpost 99\.0\.0 is available/);
+  assert.match(await notice.getText(), /Dockpost 99\.0\.0 is available/);
   await notice.findElement(By.xpath('.//button[normalize-space(.)="Install and restart"]')).click();
   const error = await driver.wait(until.elementLocated(By.css('section[aria-label="Update"] [role="alert"]')), 15_000);
   assert.match(await error.getText(), /The update failed/);

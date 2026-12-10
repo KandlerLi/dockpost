@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Button, Toast } from "@stillpost/components";
-  import { type EmailData, emailNote, type Command, type Stillpost, type Task, type TaskList } from "@stillpost/sdk";
+  import { Button, Toast } from "@dockpost/components";
+  import { type EmailData, emailNote, type Command, type Dockpost, type Task, type TaskList } from "@dockpost/sdk";
   import { onMount } from "svelte";
 
   import { errorMessage, lang, t } from "./i18n.svelte";
   import { dueState, isoDate, type Selection, shown, targetList } from "./tasks";
 
-  let { stillpost }: { stillpost: Stillpost } = $props();
+  let { dockpost }: { dockpost: Dockpost } = $props();
 
   let lists: TaskList[] = $state([]);
   let tasks: Task[] = $state([]);
@@ -33,8 +33,8 @@
 
   async function load() {
     try {
-      lists = await stillpost.tasks.lists();
-      tasks = await stillpost.tasks.tasks({ includeDone: withDone });
+      lists = await dockpost.tasks.lists();
+      tasks = await dockpost.tasks.tasks({ includeDone: withDone });
       error = null;
     } catch (e) {
       error = errorMessage(e);
@@ -52,7 +52,7 @@
     const next = { ...task, ...change };
     Object.assign(task, change);
     try {
-      await stillpost.tasks.update({
+      await dockpost.tasks.update({
         account: task.account,
         id: task.id,
         task: { title: next.title, notes: next.notes, due: next.due, done: next.done, important: next.important, timeZone },
@@ -72,7 +72,7 @@
     newTitle = "";
     try {
       const due = selection.kind === "today" ? today : null;
-      await stillpost.tasks.create({ account: list.account, task: { list: list.id, title, due, timeZone } });
+      await dockpost.tasks.create({ account: list.account, task: { list: list.id, title, due, timeZone } });
     } catch (e) {
       error = errorMessage(e);
     }
@@ -92,7 +92,7 @@
     if (task) return save(task, { title: title.trim(), notes, due: due || null, important });
     if (!list) return;
     try {
-      await stillpost.tasks.create({
+      await dockpost.tasks.create({
         account: list.account,
         task: { list: list.id, title: title.trim(), notes, due: due || null, important, timeZone },
       });
@@ -119,7 +119,7 @@
     editing = null;
     if (!task) return;
     try {
-      await stillpost.tasks.remove({ account: task.account, id: task.id });
+      await dockpost.tasks.remove({ account: task.account, id: task.id });
       notify(t("toast.removed"));
     } catch (e) {
       error = errorMessage(e);
@@ -128,7 +128,7 @@
   }
 
   async function toggleDone() {
-    await stillpost.storage.set("withDone", withDone).catch(() => {});
+    await dockpost.storage.set("withDone", withDone).catch(() => {});
     await load();
   }
 
@@ -182,20 +182,20 @@
   }
 
   onMount(() => {
-    stillpost.storage
+    dockpost.storage
       .get<boolean>("withDone")
       .then((stored) => (withDone = stored ?? false))
       .catch(() => {})
       .finally(() => void load());
     const registerCommands = () => {
       const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
-      stillpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
+      dockpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
     };
     registerCommands();
-    const offLanguage = stillpost.on("language", registerCommands);
-    const offSync = stillpost.on("tasks.synced", () => void load());
-    const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
-    const offAction = stillpost.on("action", ({ id, data }) => {
+    const offLanguage = dockpost.on("language", registerCommands);
+    const offSync = dockpost.on("tasks.synced", () => void load());
+    const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
+    const offAction = dockpost.on("action", ({ id, data }) => {
       if (id === "create-task") void fromEmail(data as EmailData);
     });
     const clock = setInterval(() => (today = isoDate(new Date())), 60_000);

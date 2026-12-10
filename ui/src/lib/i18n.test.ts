@@ -1,4 +1,4 @@
-import { errorText, translate } from "@stillpost/sdk/i18n";
+import { errorText, translate } from "@dockpost/sdk/i18n";
 import { describe, expect, it } from "vitest";
 
 import de from "./locales/de.json";

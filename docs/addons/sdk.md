@@ -1,4 +1,4 @@
-# `@stillpost/sdk` reference
+# `@dockpost/sdk` reference
 
 Every call and event a view has. The types named here are exported by the package,
 whose source ([`packages/sdk/src/index.ts`](../../packages/sdk/src/index.ts)) carries
@@ -7,7 +7,7 @@ their fields and comments. Times are RFC 3339 strings, days are `YYYY-MM-DD`.
 A test (`packages/sdk/src/reference.test.ts`) fails when a call or event is missing here,
 or when this page names one the SDK does not have.
 
-Every call returns a promise. A refused call rejects with a `StillpostError`, which has
+Every call returns a promise. A refused call rejects with a `DockpostError`, which has
 `code`, `values` and an English `message`. The codes a view is most likely to meet:
 
 | Code | Meaning |
@@ -23,12 +23,12 @@ Every call returns a promise. A refused call rejects with a `StillpostError`, wh
 
 ### connect()
 
-`connect(win = window): Promise<Stillpost>`. Announces the view to the shell and
+`connect(win = window): Promise<Dockpost>`. Announces the view to the shell and
 resolves with the client once the shell connects. Call it once, at start.
 
 ### language
 
-`stillpost.language: string`. The language to show, one of the manifest's `languages`.
+`dockpost.language: string`. The language to show, one of the manifest's `languages`.
 A `language` event says when it changes.
 
 ## mail
@@ -196,7 +196,7 @@ under 64 KiB as JSON.
 
 ## Events
 
-`stillpost.on(name, listener)` subscribes and returns a function that unsubscribes.
+`dockpost.on(name, listener)` subscribes and returns a function that unsubscribes.
 
 ### mail.synced
 
@@ -250,5 +250,5 @@ an action makes from an email.
 
 ### client()
 
-`client(port, root?, language?): Stillpost`. A client over an already connected
+`client(port, root?, language?): Dockpost`. A client over an already connected
 `MessagePort`, for tests. Views use `connect()`.

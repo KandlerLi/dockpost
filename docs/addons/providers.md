@@ -1,6 +1,6 @@
 # Writing a provider
 
-A provider connects Stillpost to a kind of server. It signs accounts in and serves their
+A provider connects Dockpost to a kind of server. It signs accounts in and serves their
 mail, calendars or tasks. The core caches what it serves, and views read from that
 cache through the SDK. Views never talk to a provider directly.
 
@@ -50,9 +50,9 @@ wit-bindgen = "0.64.0"
 // src/lib.rs
 wit_bindgen::generate!({ world: "tasks-provider", path: "wit" });
 
-use exports::stillpost::provider::account::{self, SignedIn};
-use exports::stillpost::provider::tasks_store::{self, Account, Changes, Details, Error};
-use stillpost::provider::{database, http};
+use exports::dockpost::provider::account::{self, SignedIn};
+use exports::dockpost::provider::tasks_store::{self, Account, Changes, Details, Error};
+use dockpost::provider::{database, http};
 
 struct MyProvider;
 
@@ -173,7 +173,7 @@ The core names the account after the provider, the server and `remote-id`, such 
 three updates that account instead of adding one, so derive `remote-id` from the server
 or the sign-in, never at random.
 
-An empty `contracts` list fails the sign-in with "offers nothing Stillpost can use".
+An empty `contracts` list fails the sign-in with "offers nothing Dockpost can use".
 Return `unauthorized` when the server rejects the credentials, and `redirected(url)` when
 the server sends the sign-in elsewhere, such as to a login page in front of it. The
 other errors are those of [Errors](#errors).
@@ -235,7 +235,7 @@ package:
 mkdir package
 cp addon.toml package/
 cp target/wasm32-wasip2/release/my_provider.wasm package/component.wasm
-stillpost-package pack package --key ~/.config/stillpost/author.key
+dockpost-package pack package --key ~/.config/dockpost/author.key
 ```
 
 Installing it shows that the add-on sets up accounts. Its accounts then appear under

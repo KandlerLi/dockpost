@@ -4,9 +4,9 @@ set -euo pipefail
 
 SERVER=stalwartlabs/stalwart:v1.2.4@sha256:df7bab393cf4cf35c66358cec777d8329049b523ec0a3846f79741f9136b4518
 CLI=stalwartlabs/cli:2.0.1@sha256:4380a49b2bcd46094b8e2aa022d9ed94dc36b9dee004d74e9fb94d0668d7360b
-ADMIN=admin:stillpost-test-admin
-USER_PASSWORD=${STILLPOST_STALWART_PASSWORD:-stillpost-test}
-NAME=stillpost-stalwart
+ADMIN=admin:dockpost-test-admin
+USER_PASSWORD=${DOCKPOST_STALWART_PASSWORD:-dockpost-test}
+NAME=dockpost-stalwart
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

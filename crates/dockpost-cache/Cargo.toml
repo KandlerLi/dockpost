@@ -1,0 +1,12 @@
+[package]
+name = "dockpost-cache"
+description = "The local SQLite cache of the mail model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl", "fallible_uint", "hooks", "limits"] }
+dockpost-model = { path = "../dockpost-model" }
+thiserror = "2.0.21"

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button } from "@stillpost/components";
-  import type { Account, Mailbox, Stillpost } from "@stillpost/sdk";
+  import { Button } from "@dockpost/components";
+  import type { Account, Mailbox, Dockpost } from "@dockpost/sdk";
 
   import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
@@ -8,13 +8,13 @@
   import { ICON_NAMES, type IconName } from "./icons";
 
   let {
-    stillpost,
+    dockpost,
     accounts,
     folders,
     open,
     onopen,
   }: {
-    stillpost: Stillpost;
+    dockpost: Dockpost;
     accounts: Account[];
     folders: Record<string, Mailbox[]>;
     open: { account: string; mailbox: string } | null;
@@ -31,7 +31,7 @@
     for (const { id } of accounts) {
       if (id in settings) continue;
       settings[id] = NO_SETTINGS;
-      stillpost.storage
+      dockpost.storage
         .get<FolderSettings>(settingsKey(id))
         .then((stored) => stored && (settings[id] = { ...NO_SETTINGS, ...stored }))
         .catch((e) => (error = errorMessage(e)));
@@ -44,7 +44,7 @@
   function save(account: string, change: Partial<FolderSettings>) {
     const next = { ...$state.snapshot(mine(account)), ...change };
     settings[account] = next;
-    stillpost.storage.set(settingsKey(account), next).catch((e) => (error = errorMessage(e)));
+    dockpost.storage.set(settingsKey(account), next).catch((e) => (error = errorMessage(e)));
   }
 
   function moveTo(account: string, id: string, before: string | null) {

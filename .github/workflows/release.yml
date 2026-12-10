@@ -69,7 +69,7 @@ jobs:
         with:
           tauriScript: npm run tauri
           tagName: ${{ github.ref_name }}
-          releaseName: Stillpost ${{ github.ref_name }}
+          releaseName: Dockpost ${{ github.ref_name }}
           releaseBody: See the README for installing an unsigned build.
           releaseDraft: true
-          args: ${{ matrix.args }} --config crates/stillpost-app/tauri.release.conf.json
+          args: ${{ matrix.args }} --config crates/dockpost-app/tauri.release.conf.json

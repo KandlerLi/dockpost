@@ -1,6 +1,6 @@
 # Updates
 
-Stillpost looks for a new release when it starts, shows it in a notice, and installs it
+Dockpost looks for a new release when it starts, shows it in a notice, and installs it
 only after the user agrees. *Settings → Look for new versions at start* turns the check
 off.
 
@@ -11,7 +11,7 @@ off.
   releases are not "latest", so nothing is offered before a release is published.
 - `latest.json` names the new version and, for each system, the package to download and
   its signature. The app checks the signature against the public key in
-  `crates/stillpost-app/tauri.conf.json` (`plugins.updater.pubkey`) before installing.
+  `crates/dockpost-app/tauri.conf.json` (`plugins.updater.pubkey`) before installing.
   A package that does not match is refused, and the installed version keeps running.
 - On Linux only the AppImage updates itself. `.deb` and `.rpm` installs update through a
   new package from the releases page.
@@ -22,12 +22,12 @@ off.
 
 The updater key is a minisign key pair of its own, separate from code signing (#35) and
 from add-on keys. The release workflow signs with the secret key; every installed copy
-of Stillpost trusts the public key it was built with.
+of Dockpost trusts the public key it was built with.
 
 - The secret key and its password are the repository's Actions secrets
   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep a copy
   offline as well: GitHub does not show a secret again.
-- `crates/stillpost-app/tauri.release.conf.json` turns on the updater packages for
+- `crates/dockpost-app/tauri.release.conf.json` turns on the updater packages for
   release builds only, so local builds need no key.
 - A new key pair comes from `npx tauri signer generate -w <file>`. Before the first
   release it can be replaced freely: put the new public key into `tauri.conf.json`.

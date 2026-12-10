@@ -1,4 +1,4 @@
-import type { Recipient } from "@stillpost/sdk";
+import type { Recipient } from "@dockpost/sdk";
 
 /** Recipients from what the user typed: `jane@example.com, Joe <joe@example.com>`. */
 export function parseRecipients(input: string): { recipients: Recipient[]; invalid: string[] } {

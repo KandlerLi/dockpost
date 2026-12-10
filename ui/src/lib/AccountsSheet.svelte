@@ -242,7 +242,7 @@
             </label>
             <label>
               {t("accounts.clientId")}
-              <input bind:value={clientId} placeholder="stillpost" autocomplete="off" />
+              <input bind:value={clientId} placeholder="dockpost" autocomplete="off" />
             </label>
           </details>
         {/if}

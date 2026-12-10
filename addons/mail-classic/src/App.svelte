@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Toast } from "@stillpost/components";
+  import { Button, Toast } from "@dockpost/components";
   import type {
     Account,
     Action,
@@ -11,8 +11,8 @@
     OutgoingMessage,
     QueuedMessage,
     RenderedMessage,
-    Stillpost,
-  } from "@stillpost/sdk";
+    Dockpost,
+  } from "@dockpost/sdk";
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
 
@@ -21,7 +21,7 @@
   import Folders from "./Folders.svelte";
   import { errorMessage, lang, t } from "./i18n.svelte";
 
-  let { stillpost }: { stillpost: Stillpost } = $props();
+  let { dockpost }: { dockpost: Dockpost } = $props();
 
   let accounts: Account[] = $state([]);
   let folders: Record<string, Mailbox[]> = $state({});
@@ -43,14 +43,14 @@
 
   async function load() {
     try {
-      accounts = await stillpost.mail.accounts();
+      accounts = await dockpost.mail.accounts();
       for (const account of accounts) {
-        folders[account.id] = await stillpost.mail.mailboxes(account.id);
+        folders[account.id] = await dockpost.mail.mailboxes(account.id);
       }
       if (open) {
-        emails = await stillpost.mail.emails({ ...open, limit: 100 });
-        drafts = await stillpost.mail.drafts(open.account);
-        outbox = await stillpost.mail.outbox(open.account);
+        emails = await dockpost.mail.emails({ ...open, limit: 100 });
+        drafts = await dockpost.mail.drafts(open.account);
+        outbox = await dockpost.mail.outbox(open.account);
       }
       loadError = null;
     } catch (e) {
@@ -75,7 +75,7 @@
     document.getElementById(`m-${email.id}`)?.scrollIntoView({ block: "nearest" });
     try {
       if (!email.flags.seen) setFlags(email, { seen: true }).catch((e) => (error = errorMessage(e)));
-      const rendered = await stillpost.mail.message(ref);
+      const rendered = await dockpost.mail.message(ref);
       if (reading?.id !== email.id) return;
       message = rendered;
       if (!rendered) error = t("message.gone");
@@ -88,7 +88,7 @@
     const ref = reading && refOf(reading);
     if (!ref) return;
     try {
-      await stillpost.mail.allowRemoteContent(ref);
+      await dockpost.mail.allowRemoteContent(ref);
       await read(reading);
     } catch (e) {
       error = errorMessage(e);
@@ -104,7 +104,7 @@
   async function setFlags(email: Email, flags: { seen?: boolean; flagged?: boolean }) {
     const ref = refOf(email);
     if (!ref) return;
-    await stillpost.mail.update({ ...ref, ...flags });
+    await dockpost.mail.update({ ...ref, ...flags });
     for (const e of [email, emails.find((e) => e.id === email.id), reading?.id === email.id ? reading : null]) {
       if (e) Object.assign(e.flags, flags);
     }
@@ -113,7 +113,7 @@
 
   /** The folders' counts, which the core shifts with each local change. */
   async function refreshCounts(account: string) {
-    folders[account] = await stillpost.mail.mailboxes(account);
+    folders[account] = await dockpost.mail.mailboxes(account);
   }
 
   async function toggle(flag: "seen" | "flagged") {
@@ -147,10 +147,10 @@
     emails = emails.filter((e) => e.id !== email.id);
     void read(emails[index] ?? emails[index - 1] ?? null);
     try {
-      await stillpost.mail.update({ ...ref, mailboxes: [...before.filter((m) => m !== from), target.id] });
+      await dockpost.mail.update({ ...ref, mailboxes: [...before.filter((m) => m !== from), target.id] });
       await refreshCounts(ref.account);
       notify(t("toast.archived"), async () => {
-        await stillpost.mail.update({ ...ref, mailboxes: before });
+        await dockpost.mail.update({ ...ref, mailboxes: before });
         await load();
         await read(emails.find((e) => e.id === email.id) ?? null);
       });
@@ -195,8 +195,8 @@
   async function resolve(entry: QueuedMessage, edit: boolean) {
     if (!open) return;
     try {
-      if (edit) await stillpost.mail.editSend({ account: open.account, id: entry.id });
-      else await stillpost.mail.retrySend({ account: open.account, id: entry.id });
+      if (edit) await dockpost.mail.editSend({ account: open.account, id: entry.id });
+      else await dockpost.mail.retrySend({ account: open.account, id: entry.id });
     } catch (e) {
       error = errorMessage(e);
     }
@@ -234,7 +234,7 @@
     const ref = reading && refOf(reading);
     if (!reading || !ref) return;
     const { subject, from, receivedAt, preview } = reading;
-    stillpost.actions
+    dockpost.actions
       .invoke(action, { account: ref.account, email: ref.email, subject, from: $state.snapshot(from), receivedAt, preview })
       .catch((e) => (error = errorMessage(e)));
   }
@@ -242,19 +242,19 @@
   onMount(() => {
     void load();
     const listActions = () =>
-      stillpost.actions
+      dockpost.actions
         .list("email")
         .then((actions) => (offered = actions))
         .catch(() => {});
     const registerCommands = () => {
       void listActions();
       const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
-      stillpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
+      dockpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
     };
     registerCommands();
-    const offLanguage = stillpost.on("language", registerCommands);
-    const offSync = stillpost.on("mail.synced", () => void load());
-    const offCommand = stillpost.on("command", ({ id }) => void actions[id]?.run());
+    const offLanguage = dockpost.on("language", registerCommands);
+    const offSync = dockpost.on("mail.synced", () => void load());
+    const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
     return () => {
       offSync();
       offCommand();
@@ -270,7 +270,7 @@
 <svelte:window {onkeydown} />
 
 <div class="panes" class:focus>
-  <Folders {stillpost} {accounts} {folders} {open} onopen={openFolder} />
+  <Folders {dockpost} {accounts} {folders} {open} onopen={openFolder} />
 
   <section class="list" aria-label={t("list")}>
     {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
@@ -337,7 +337,7 @@
   <article aria-label={t("message")}>
     {#if composing}
       {#key composing}
-        <Compose {stillpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
+        <Compose {dockpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
       {/key}
     {:else if reading}
       <header>

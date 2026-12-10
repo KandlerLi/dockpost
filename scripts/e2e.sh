@@ -19,7 +19,7 @@ fixtures="$target/fixtures"
 rm -rf "$fixtures"
 mkdir -p "$fixtures"
 pack() {
-  cargo run -q -p stillpost-package -- "$@"
+  cargo run -q -p dockpost-package -- "$@"
 }
 keygen() {
   pack keygen "$fixtures/$1.key" --unencrypted | sed -n 's/^key = //p'
@@ -59,7 +59,7 @@ echo "the update" > "$fixtures/update.bin"
 npx tauri signer sign --private-key-path "$fixtures/updater.key" --password "" "$fixtures/update.bin" >/dev/null
 echo "a changed update" > "$fixtures/update.bin"
 
-export STILLPOST_E2E_APP="$target/debug/stillpost" STILLPOST_E2E_FIXTURES="$fixtures"
+export DOCKPOST_E2E_APP="$target/debug/dockpost" DOCKPOST_E2E_FIXTURES="$fixtures"
 export LANG=en_US.UTF-8 LANGUAGE=en
 session=$(mktemp -d)
 trap 'rm -rf "$session"' EXIT

@@ -1,4 +1,4 @@
-id          = "stillpost.mail-classic"
+id          = "dockpost.mail-classic"
 version     = "0.1.0"
 provides    = ["mail.view"]
 requires    = ["mail.store ^1"]

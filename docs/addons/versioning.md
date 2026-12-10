@@ -1,6 +1,6 @@
 # Versioning
 
-From 1.0, an add-on written against a contract keeps working in every later Stillpost
+From 1.0, an add-on written against a contract keeps working in every later Dockpost
 with the same major version of that contract. This page says what each contract
 covers, what counts as a breaking change, and how new features arrive.
 
@@ -9,13 +9,13 @@ covers, what counts as a breaking change, and how new features arrive.
 | Contract | Version | Covers |
 |---|---|---|
 | `mail.store`, `calendar.store`, `tasks.store` | 1.0.0 | What views get for each kind of data: the SDK's `mail`, `calendar` and `tasks` calls, their `*.synced` events, and the permissions that guard them. A view states the versions it needs in `requires`. |
-| `@stillpost/sdk` | 1.0.0 | Everything else a view uses: `connect`, `language`, `storage`, `shell`, `actions`, the other events, the design tokens, `StillpostError` and its codes, and the sandbox. |
-| `stillpost:provider` | 1.0.0 | The provider interface in [`wit/provider.wit`](../../wit/provider.wit): its worlds, the interfaces the core provides (`http`, `database`) and those a provider exports. |
+| `@dockpost/sdk` | 1.0.0 | Everything else a view uses: `connect`, `language`, `storage`, `shell`, `actions`, the other events, the design tokens, `DockpostError` and its codes, and the sandbox. |
+| `dockpost:provider` | 1.0.0 | The provider interface in [`wit/provider.wit`](../../wit/provider.wit): its worlds, the interfaces the core provides (`http`, `database`) and those a provider exports. |
 | `addon.toml` | the app's | The manifest format and the permission names. |
 
-Stillpost refuses an add-on whose `requires` names a contract or a version range it
+Dockpost refuses an add-on whose `requires` names a contract or a version range it
 does not serve. A provider's contract version is in its component, which names the
-`stillpost:provider` version it was built against.
+`dockpost:provider` version it was built against.
 
 ## Breaking changes
 
@@ -42,12 +42,12 @@ New features arrive in minor versions, in ways that leave existing add-ons worki
   body in `http`. New things a provider serves arrive as new interfaces it may export,
   in new worlds; the core asks only components that export them. Existing interfaces
   and records never change.
-- **Manifest:** new optional fields and new permissions. An older Stillpost refuses a
+- **Manifest:** new optional fields and new permissions. An older Dockpost refuses a
   manifest with a field it does not know, so an add-on that uses one also requires the
   contract version that brought it.
 
 A view that uses something added in a minor version requires that version, such as
-`"calendar.store ^1.2"`, so an older Stillpost refuses it instead of failing at run time.
+`"calendar.store ^1.2"`, so an older Dockpost refuses it instead of failing at run time.
 
 ## Deprecation
 

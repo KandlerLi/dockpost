@@ -1,7 +1,7 @@
-import { connect } from "@stillpost/sdk";
+import { connect } from "@dockpost/sdk";
 import { mount } from "svelte";
 
 import App from "./App.svelte";
 
-const stillpost = await connect();
-mount(App, { target: document.getElementById("app")!, props: { stillpost } });
+const dockpost = await connect();
+mount(App, { target: document.getElementById("app")!, props: { dockpost } });

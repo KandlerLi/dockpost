@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { Button } from "@stillpost/components";
-  import type { CalendarEvent, Stillpost, Task } from "@stillpost/sdk";
+  import { Button } from "@dockpost/components";
+  import type { CalendarEvent, Dockpost, Task } from "@dockpost/sdk";
   import { onMount } from "svelte";
 
-  let { stillpost }: { stillpost: Stillpost } = $props();
+  let { dockpost }: { dockpost: Dockpost } = $props();
 
   let events: CalendarEvent[] = $state([]);
   let tasks: Task[] = $state([]);
@@ -11,7 +11,7 @@
 
   const pad = (n: number) => String(n).padStart(2, "0");
   const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const time = (iso: string) => new Date(iso).toLocaleTimeString(stillpost.language, { timeStyle: "short" });
+  const time = (iso: string) => new Date(iso).toLocaleTimeString(dockpost.language, { timeStyle: "short" });
 
   async function load() {
     const today = new Date();
@@ -19,8 +19,8 @@
     const tomorrow = new Date(today);
     tomorrow.setDate(today.getDate() + 1);
     try {
-      events = await stillpost.calendar.events({ from: today.toISOString(), to: tomorrow.toISOString() });
-      tasks = (await stillpost.tasks.tasks()).filter((t) => t.due !== null && t.due <= isoDate(today));
+      events = await dockpost.calendar.events({ from: today.toISOString(), to: tomorrow.toISOString() });
+      tasks = (await dockpost.tasks.tasks()).filter((t) => t.due !== null && t.due <= isoDate(today));
       error = null;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -29,8 +29,8 @@
 
   onMount(() => {
     void load();
-    const offCalendar = stillpost.on("calendar.synced", () => void load());
-    const offTasks = stillpost.on("tasks.synced", () => void load());
+    const offCalendar = dockpost.on("calendar.synced", () => void load());
+    const offTasks = dockpost.on("tasks.synced", () => void load());
     return () => {
       offCalendar();
       offTasks();
@@ -40,7 +40,7 @@
 
 <main>
   <header>
-    <h1>{new Date().toLocaleDateString(stillpost.language, { dateStyle: "full" })}</h1>
+    <h1>{new Date().toLocaleDateString(dockpost.language, { dateStyle: "full" })}</h1>
     <Button variant="quiet" onclick={load}>Refresh</Button>
   </header>
   {#if error}<p class="error" role="alert">{error}</p>{/if}

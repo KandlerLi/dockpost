@@ -9,13 +9,13 @@ export { type Catalogs, errorText, resolveLanguage, translate } from "./i18n";
 export type { ErrorInfo } from "./protocol";
 
 /** How a core call rejects; `code` is stable, see ErrorInfo. */
-export class StillpostError extends Error implements ErrorInfo {
+export class DockpostError extends Error implements ErrorInfo {
   readonly code: string;
   readonly values: Record<string, string>;
 
   constructor(info: ErrorInfo) {
     super(info.message);
-    this.name = "StillpostError";
+    this.name = "DockpostError";
     this.code = info.code;
     this.values = info.values ?? {};
   }
@@ -264,7 +264,7 @@ export interface Events {
   action: { id: string; data: unknown };
 }
 
-export interface Stillpost {
+export interface Dockpost {
   /** The language to show, one of the manifest's `languages`. Changes come as `language` events. */
   readonly language: string;
   mail: {
@@ -338,17 +338,17 @@ export interface Stillpost {
 }
 
 /** Announces this view to the shell, waits for it to connect, then returns the client. */
-export function connect(win: Window = window): Promise<Stillpost> {
+export function connect(win: Window = window): Promise<Dockpost> {
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent) => {
       const port = event.ports[0];
       if (event.source !== win.parent || !isConnect(event.data) || !port) return;
       win.removeEventListener("message", onMessage);
-      const stillpost = client(port, win.document.documentElement, event.data.language);
+      const dockpost = client(port, win.document.documentElement, event.data.language);
       if (import.meta.env?.VITE_MEASURE) {
         // The bare MessagePort hop, away from start-up: calls only the shell answers.
         setTimeout(async () => {
-          for (let i = 0; i < 30; i++) await stillpost.actions.list("email");
+          for (let i = 0; i < 30; i++) await dockpost.actions.list("email");
         }, 5000 + Math.random() * 5000);
       }
       // Keys pressed in the view never reach the shell, so the palette shortcut is passed on.
@@ -358,17 +358,17 @@ export function connect(win: Window = window): Promise<Stillpost> {
           port.postMessage({ id: 0, method: "shell.palette", params: null } satisfies Request);
         }
       });
-      resolve(stillpost);
+      resolve(dockpost);
     };
     win.addEventListener("message", onMessage);
-    const ready: ReadyMessage = { type: "stillpost:ready", protocol: PROTOCOL };
+    const ready: ReadyMessage = { type: "dockpost:ready", protocol: PROTOCOL };
     // The shell's origin differs from the view's opaque one, so "*" is the only target.
     win.parent.postMessage(ready, "*");
   });
 }
 
 /** A client over an already connected port; `root` receives the design tokens. */
-export function client(port: MessagePort, root?: HTMLElement, language = "en"): Stillpost {
+export function client(port: MessagePort, root?: HTMLElement, language = "en"): Dockpost {
   let next = 1;
   const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
   const listeners = new Map<string, Set<(data: unknown) => void>>();
@@ -382,7 +382,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
         pending.delete(message.id);
         break;
       case "error":
-        pending.get(message.id)?.reject(new StillpostError(message.error));
+        pending.get(message.id)?.reject(new DockpostError(message.error));
         pending.delete(message.id);
         break;
       case "event":

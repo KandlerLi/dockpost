@@ -1,7 +1,7 @@
 {
-  "name": "@stillpost/sdk",
+  "name": "@dockpost/sdk",
   "version": "1.0.0",
-  "description": "What Stillpost add-on views use to reach the core: typed calls, events and design tokens",
+  "description": "What Dockpost add-on views use to reach the core: typed calls, events and design tokens",
   "license": "MPL-2.0",
   "repository": {
     "type": "git",

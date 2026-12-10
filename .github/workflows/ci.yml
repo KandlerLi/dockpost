@@ -64,7 +64,7 @@ jobs:
         run: cargo test --locked
 
       # Proves the SDK packages are enough for an add-on built outside this workspace,
-      # and that stillpost-package signs what the app accepts.
+      # and that dockpost-package signs what the app accepts.
       - name: Build the example add-on from the packed SDK
         run: scripts/build-example.sh
 
@@ -88,11 +88,11 @@ jobs:
         run: scripts/stalwart-test-server.sh
 
       - name: Test against Stalwart
-        run: cargo test --locked -p stillpost-core --test stalwart -- --ignored
+        run: cargo test --locked -p dockpost-core --test stalwart -- --ignored
 
       - name: Show Stalwart's log
         if: failure()
-        run: docker logs stillpost-stalwart
+        run: docker logs dockpost-stalwart
 
   e2e:
     name: End-to-end
@@ -128,7 +128,7 @@ jobs:
       - name: Run the end-to-end tests
         run: npm run e2e
         env:
-          STILLPOST_E2E_STALWART: "1"
+          DOCKPOST_E2E_STALWART: "1"
 
   deny:
     name: Dependency audit

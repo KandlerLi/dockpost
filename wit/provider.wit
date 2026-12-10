@@ -1,4 +1,4 @@
-package stillpost:provider@1.0.0;
+package dockpost:provider@1.0.0;
 
 /// HTTP on an add-on's behalf, provided by the core. The core allows only the
 /// origin of the account being served, with its credentials attached, and the

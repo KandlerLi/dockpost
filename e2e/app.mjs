@@ -9,13 +9,13 @@ import { Builder, By, until } from "selenium-webdriver";
 
 export { By, until };
 
-const app = process.env.STILLPOST_E2E_APP;
-export const fixtures = process.env.STILLPOST_E2E_FIXTURES ?? "";
+const app = process.env.DOCKPOST_E2E_APP;
+export const fixtures = process.env.DOCKPOST_E2E_FIXTURES ?? "";
 
 /** A fresh app: empty data and settings, nothing installed, no accounts. */
 export async function launch() {
   if (!app) throw new Error("run the end-to-end tests through scripts/e2e.sh");
-  const profile = mkdtempSync(join(tmpdir(), "stillpost-e2e-"));
+  const profile = mkdtempSync(join(tmpdir(), "dockpost-e2e-"));
   const driver = spawn("tauri-driver", ["--port", "4444"], {
     env: {
       ...process.env,

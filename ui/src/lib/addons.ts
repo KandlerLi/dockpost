@@ -1,4 +1,4 @@
-import type { ErrorInfo, Request, ShellMessage } from "@stillpost/sdk/protocol";
+import type { ErrorInfo, Request, ShellMessage } from "@dockpost/sdk/protocol";
 
 /** An add-on view the core offers: where to load it and what it may do. */
 export interface AddonView {

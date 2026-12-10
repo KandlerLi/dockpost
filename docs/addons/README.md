@@ -1,10 +1,10 @@
 # Writing add-ons
 
-Everything Stillpost shows or connects to is an add-on. There are two kinds:
+Everything Dockpost shows or connects to is an add-on. There are two kinds:
 
 - A **view** is a web page that the shell shows in a sandboxed iframe, with an icon in
   the rail. It reaches mail, calendars, tasks and its own settings only through
-  [`@stillpost/sdk`](sdk.md). The built-in Mail, Calendar and Tasks are views.
+  [`@dockpost/sdk`](sdk.md). The built-in Mail, Calendar and Tasks are views.
 - A **provider** is a WebAssembly component that the core runs. It signs accounts in
   and serves their mail, calendars or tasks from a server. JMAP and Outlook.com are
   providers. See [Writing a provider](providers.md).
@@ -29,21 +29,21 @@ npm install
 npm run build        # writes dist/, with addon.toml copied in
 ```
 
-`@stillpost/sdk` and `@stillpost/components` ship TypeScript and Svelte source, so a
+`@dockpost/sdk` and `@dockpost/components` ship TypeScript and Svelte source, so a
 view needs a bundler such as Vite or esbuild. They are not on npm yet: outside this
 repository, run `npm pack` in `packages/sdk` and `packages/components` and install the
-tarballs (`npm install ../stillpost-sdk-1.0.0.tgz`).
+tarballs (`npm install ../dockpost-sdk-1.0.0.tgz`).
 
 The page connects to the shell first, then renders:
 
 ```ts
-import { connect } from "@stillpost/sdk";
+import { connect } from "@dockpost/sdk";
 
-const stillpost = await connect();        // resolves once the shell has answered
-const accounts = await stillpost.mail.accounts();
+const dockpost = await connect();        // resolves once the shell has answered
+const accounts = await dockpost.mail.accounts();
 ```
 
-`connect()` only resolves inside Stillpost. Opening `index.html` in a browser shows
+`connect()` only resolves inside Dockpost. Opening `index.html` in a browser shows
 nothing, so test in the app.
 
 ## The manifest
@@ -51,7 +51,7 @@ nothing, so test in the app.
 Every add-on has an `addon.toml` at the root of its package:
 
 ```toml
-key         = "RWQ…"            # your public key, from stillpost-package keygen
+key         = "RWQ…"            # your public key, from dockpost-package keygen
 id          = "org.example.inbox-zero"
 version     = "0.3.0"
 provides    = ["inbox-zero.view"]
@@ -74,11 +74,11 @@ Unknown fields are refused, so are unknown permissions. The fields:
 
 | Field | What it does |
 |---|---|
-| `id` | Reverse DNS, such as `org.example.notes`: at least two dot-separated labels of lowercase letters, digits and `-`. IDs starting with `stillpost.` belong to the built-in add-ons. |
+| `id` | Reverse DNS, such as `org.example.notes`: at least two dot-separated labels of lowercase letters, digits and `-`. IDs starting with `dockpost.` belong to the built-in add-ons. |
 | `version` | Semantic versioning. The registry offers the highest listed version as an update. |
 | `key` | The author's Ed25519 public key in minisign format. A package whose signature does not verify against it is refused. See [Packaging and signing](#packaging-and-signing). |
-| `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Stillpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
-| `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^1"`: `mail.store`, `calendar.store` or `tasks.store`. Stillpost refuses an add-on whose range it does not serve. See [Versioning](versioning.md). |
+| `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Dockpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
+| `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^1"`: `mail.store`, `calendar.store` or `tasks.store`. Dockpost refuses an add-on whose range it does not serve. See [Versioning](versioning.md). |
 | `permissions` | What its SDK calls may do. See [Permissions](#permissions). |
 | `network` | Providers only: plain hostnames it may reach without the account's credentials, such as `api.example.com`. No scheme, port or wildcard. |
 | `languages` | The languages its strings come in. A view needs `en`. |
@@ -135,23 +135,23 @@ In practice:
 
 `connect()` posts a ready message to the shell and resolves with the client once the
 shell hands over a `MessagePort`. Call it once, at start. Every call returns a promise.
-A refused call rejects with a `StillpostError`, which has a stable `code`, `values` for
+A refused call rejects with a `DockpostError`, which has a stable `code`, `values` for
 the message, and an English `message`.
 
 ### Language
 
-`stillpost.language` is the language to show. It is already resolved against your
+`dockpost.language` is the language to show. It is already resolved against your
 manifest's `languages`: the user's language, its base language, or English. A
 `language` event says when it changes. The SDK has a small translation helper:
 
 ```ts
-import { errorText, translate, type Catalogs } from "@stillpost/sdk";
+import { errorText, translate, type Catalogs } from "@dockpost/sdk";
 import en from "./locales/en.json";
 import de from "./locales/de.json";
 
 const catalogs: Catalogs = { en, de };
-let t = translate(catalogs, stillpost.language);
-stillpost.on("language", ({ language }) => (t = translate(catalogs, language)));
+let t = translate(catalogs, dockpost.language);
+dockpost.on("language", ({ language }) => (t = translate(catalogs, language)));
 
 t("list.count", { count: 3 });            // picks "list.count.one" or "list.count.other"
 errorText(t, error);                      // "error.<code>" from your catalog, else the English message
@@ -177,7 +177,7 @@ and the view follows light and dark mode:
 There is no token for errors or fonts: pick your own, and give every token a fallback
 (`var(--ink, #222)`) so the first frame before the tokens arrive is readable.
 
-[`@stillpost/components`](../../packages/components) has a `Button` and a `Toast`
+[`@dockpost/components`](../../packages/components) has a `Button` and a `Toast`
 styled with these tokens, for Svelte views.
 
 ### Keeping current
@@ -193,7 +193,7 @@ you have not seen means a new one, and `mail.accounts()` is the current list.
 ### Commands and keys
 
 The shell's command palette (Ctrl K) lists the commands a view registers with
-`stillpost.shell.commands([...])`. A run arrives as a `command` event. Keys pressed
+`dockpost.shell.commands([...])`. A run arrives as a `command` event. Keys pressed
 inside the view stay in the view, so it handles its own shortcuts. `shortcut` in a
 command is only shown. Ctrl K itself is passed on to the shell. A view stays loaded once
 opened, and its registration lasts as long as the view does; register again on a
@@ -202,7 +202,7 @@ before the event arrives.
 
 ### Storage
 
-`stillpost.storage.get(key)` and `set(key, value)` keep JSON values for this add-on.
+`dockpost.storage.get(key)` and `set(key, value)` keep JSON values for this add-on.
 The core keeps them encrypted, and no other add-on sees them. The limits are 1000 keys
 and 1 MiB in all. Removing the add-on removes them.
 
@@ -222,15 +222,15 @@ accepts = "email"
 The view that has the data lists what others offer, and invokes one:
 
 ```ts
-const offered = await stillpost.actions.list("email");      // [{ addon, id, title }]
-await stillpost.actions.invoke(offered[0], { account, email, subject, from, receivedAt, preview });
+const offered = await dockpost.actions.list("email");      // [{ addon, id, title }]
+await dockpost.actions.invoke(offered[0], { account, email, subject, from, receivedAt, preview });
 ```
 
 The shell shows the target view and hands it the data as an `action` event. The target
 lets the user finish, so nothing is saved unseen:
 
 ```ts
-stillpost.on("action", ({ id, data }) => {
+dockpost.on("action", ({ id, data }) => {
   if (id === "create-event") openForm(data as EmailData);
 });
 ```
@@ -244,28 +244,28 @@ A package is a zip archive with `addon.toml` at its root. Next to it go the view
 files (`index.html` and what it loads) and, for a provider, `component.wasm`. The archive
 also holds `signature.minisig`, the author's signature over every other file
 ([ADR 7](../decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md)).
-`stillpost-package` makes one:
+`dockpost-package` makes one:
 
 ```sh
-cargo install --git https://github.com/KandlerLi/stillpost stillpost-package
-stillpost-package keygen ~/.config/stillpost/author.key   # once; asks for a password
+cargo install --git https://github.com/KandlerLi/stillpost dockpost-package
+dockpost-package keygen ~/.config/dockpost/author.key   # once; asks for a password
 # put the printed key = "…" line into addon.toml, above its first [table]
-stillpost-package pack dist --key ~/.config/stillpost/author.key
+dockpost-package pack dist --key ~/.config/dockpost/author.key
 ```
 
 `keygen` writes the secret key and prints the public `key = "…"` line; `--unencrypted`
 skips the password, for build machines. `pack` writes `<id>-<version>.zip`, or the
 path given with `--out`, after checking the manifest, that `[contributes.rail]` names an
 icon in the package, and that a provider has a `component.wasm` built as a component
-with a `*.store` contract and `[contributes.account]`. `stillpost-package --help` lists
+with a `*.store` contract and `[contributes.account]`. `dockpost-package --help` lists
 the commands. Keep the
-secret key: every update must be signed with it. Stillpost treats an update signed by
+secret key: every update must be signed with it. Dockpost treats an update signed by
 another key like a new add-on, and warns about it. Packages without a signature still
 install from a file, after a warning.
 
 ## Installing and publishing
 
-In Stillpost, open Settings and choose *Install from file…*. The dialog shows what the
+In Dockpost, open Settings and choose *Install from file…*. The dialog shows what the
 add-on asks for. Installing a newer version replaces the old one; removing an add-on
 deletes its settings and data.
 

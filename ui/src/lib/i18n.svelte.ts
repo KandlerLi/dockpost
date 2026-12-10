@@ -1,4 +1,4 @@
-import { resolveLanguage, translate } from "@stillpost/sdk/i18n";
+import { resolveLanguage, translate } from "@dockpost/sdk/i18n";
 
 import de from "./locales/de.json";
 import en from "./locales/en.json";
@@ -6,7 +6,7 @@ import en from "./locales/en.json";
 /** The languages the shell itself comes in. */
 export const CATALOGS = { en, de };
 
-const KEY = "stillpost.language";
+const KEY = "dockpost.language";
 
 /** The user's choice; null follows the system. */
 export const language = $state({ chosen: localStorage.getItem(KEY) });

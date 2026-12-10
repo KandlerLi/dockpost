@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PROTOCOL, type ConnectMessage, isReady } from "@stillpost/sdk/protocol";
+  import { PROTOCOL, type ConnectMessage, isReady } from "@dockpost/sdk/protocol";
 
   import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
   import { addonCall, measureLog, onSyncEvents } from "./core";
@@ -35,7 +35,7 @@
     measure?.(`connect ${view.id} load=${(loaded - created).toFixed(1)} ready=${(performance.now() - created).toFixed(1)}`);
     const { port1, port2 } = new MessageChannel();
     sentLanguage = viewLanguage(view.languages);
-    const connect: ConnectMessage = { type: "stillpost:connect", protocol: PROTOCOL, language: sentLanguage };
+    const connect: ConnectMessage = { type: "dockpost:connect", protocol: PROTOCOL, language: sentLanguage };
     // The sandboxed view has an opaque origin, so "*" is the only target that reaches it.
     frame.contentWindow.postMessage(connect, "*", [port2]);
     const prefix = `${view.id}:`;

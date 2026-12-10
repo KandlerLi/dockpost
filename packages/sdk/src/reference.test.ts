@@ -28,7 +28,7 @@ describe("the SDK reference", () => {
   });
 
   it("documents every event, and no other", () => {
-    const block = source.slice(source.indexOf("export interface Events {"), source.indexOf("export interface Stillpost {"));
+    const block = source.slice(source.indexOf("export interface Events {"), source.indexOf("export interface Dockpost {"));
     const events = [...block.matchAll(/^\s+"?([\w.]+)"?: \{/gm)].map((m) => m[1]);
     expect((documented().get("Events") ?? []).sort()).toEqual(events.sort());
   });

@@ -1,10 +1,10 @@
 # The add-on registry
 
-Stillpost lists add-ons from `index.json`. The app reads it over HTTPS, shows each
+Dockpost lists add-ons from `index.json`. The app reads it over HTTPS, shows each
 add-on with what it asks for, and installs and updates through the same consent
 dialog as a package file. Why it works this way: [ADR 7](../docs/decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md).
 
-The registry lives here until Stillpost goes public; it then moves into a
+The registry lives here until Dockpost goes public; it then moves into a
 repository of its own.
 
 ## Listing an add-on
@@ -12,20 +12,20 @@ repository of its own.
 1. Make a key once, and put the line it prints into your `addon.toml`:
 
    ```sh
-   stillpost-package keygen ~/.config/stillpost/author.key
+   dockpost-package keygen ~/.config/dockpost/author.key
    ```
 
 2. Pack and sign each version, then publish the package anywhere it can be
    downloaded over HTTPS, such as a release of your add-on's repository:
 
    ```sh
-   stillpost-package pack dist --key ~/.config/stillpost/author.key
+   dockpost-package pack dist --key ~/.config/dockpost/author.key
    ```
 
 3. Print the version's entry for the index:
 
    ```sh
-   stillpost-package release org.example.notes-1.0.0.zip --url https://example.com/notes-1.0.0.zip
+   dockpost-package release org.example.notes-1.0.0.zip --url https://example.com/notes-1.0.0.zip
    ```
 
 4. Open a pull request that adds your add-on to `addons` in `index.json`, with

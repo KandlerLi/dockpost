@@ -1,4 +1,4 @@
-import type { Mailbox } from "@stillpost/sdk";
+import type { Mailbox } from "@dockpost/sdk";
 
 import type { IconName } from "./icons";
 

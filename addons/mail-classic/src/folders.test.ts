@@ -1,4 +1,4 @@
-import type { Mailbox } from "@stillpost/sdk";
+import type { Mailbox } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
 import { NO_SETTINGS, arrange, iconOf, moveBefore } from "./folders";

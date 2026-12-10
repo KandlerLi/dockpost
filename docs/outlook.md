@@ -2,11 +2,11 @@
 
 Personal Outlook.com accounts sign in through Microsoft's own page. Microsoft
 issues tokens only to registered apps, so the project registers one app in
-Microsoft Entra ID, and every Stillpost installation uses it. Users register
+Microsoft Entra ID, and every Dockpost installation uses it. Users register
 nothing: they enter their address, sign in at Microsoft and consent once.
 
-The app's client ID is in `crates/stillpost-graph-provider/addon.toml`. It is
-not a secret: Stillpost is a public client and proves each sign-in with PKCE,
+The app's client ID is in `crates/dockpost-graph-provider/addon.toml`. It is
+not a secret: Dockpost is a public client and proves each sign-in with PKCE,
 not with a client secret.
 
 ## The registration
@@ -19,7 +19,7 @@ not with a client secret.
 | Delegated Graph permissions | `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Tasks.ReadWrite`, `offline_access` |
 | Client secret or certificate | None |
 
-Stillpost receives the browser's redirect on `http://127.0.0.1:<random
+Dockpost receives the browser's redirect on `http://127.0.0.1:<random
 port>/callback`. Microsoft ignores the port of a loopback redirect URI, but the
 path must match. If the portal refuses the `http` address, add it in the app's
 manifest under `replyUrlsWithType` with `"type": "InstalledClient"`.

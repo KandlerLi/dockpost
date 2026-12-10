@@ -1,4 +1,4 @@
-import { connect } from "@stillpost/sdk";
+import { connect } from "@dockpost/sdk";
 import { mount } from "svelte";
 
 import App from "./App.svelte";
@@ -7,7 +7,7 @@ import { lang } from "./i18n.svelte";
 
 const target = document.getElementById("app");
 if (!target) throw new Error("missing #app element");
-const stillpost = await connect();
-lang.current = stillpost.language;
-stillpost.on("language", ({ language }) => (lang.current = language));
-mount(App, { target, props: { stillpost } });
+const dockpost = await connect();
+lang.current = dockpost.language;
+dockpost.on("language", ({ language }) => (lang.current = language));
+mount(App, { target, props: { dockpost } });

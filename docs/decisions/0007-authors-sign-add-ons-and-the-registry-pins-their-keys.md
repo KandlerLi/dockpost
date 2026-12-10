@@ -10,20 +10,20 @@ Phase 4 adds signed packages (#40) and a registry to install and update from
 (#41). Both need answers first: who runs the registry, who holds which keys,
 and what a signature promises.
 
-Stillpost has a single maintainer for now, and the repository is not public
+Dockpost has a single maintainer for now, and the repository is not public
 yet. Whatever is decided has to work at that size and survive the project
 growing.
 
 ## Decision
 
-**The registry** is a Git repository next to Stillpost's own, run by the
-Stillpost maintainers: today one person, who reviews and merges submissions.
-It moves into a GitHub organization together with Stillpost when the project
+**The registry** is a Git repository next to Dockpost's own, run by the
+Dockpost maintainers: today one person, who reviews and merges submissions.
+It moves into a GitHub organization together with Dockpost when the project
 goes public or gains co-maintainers. Its index is JSON, changed only by pull
 request, served over HTTPS, and validated by CI on every change.
 
 **Authors sign their own packages.** Each author has an Ed25519 key pair in
-minisign's format; Stillpost verifies with a small, audited implementation
+minisign's format; Dockpost verifies with a small, audited implementation
 (`minisign-verify`, MIT). A signature promises that the package is unchanged
 and comes from the holder of that key. It does not promise that anyone
 reviewed the code.
@@ -55,10 +55,10 @@ A stolen key goes into the index's list of revoked keys: the app then refuses
 packages signed with it and warns about installed add-ons that carry it.
 
 Release signing is separate: operating-system code signing (#35) and the
-updater's key (#36) sign Stillpost itself, not add-ons.
+updater's key (#36) sign Dockpost itself, not add-ons.
 
-Until Stillpost goes public, the registry is the folder `registry/` in
-Stillpost's own repository (decided 2026-12-10): a private repository of its own
+Until Dockpost goes public, the registry is the folder `registry/` in
+Dockpost's own repository (decided 2026-12-10): a private repository of its own
 would be as unreadable to the app, and a folder needs no extra setup. It moves
 out when the project does.
 

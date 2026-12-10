@@ -7,7 +7,7 @@
 
 Phase 1 signs in to JMAP servers only, and the first account form asks for
 "a JMAP account". The data model names providers in a closed enum
-(`Jmap | Graph`). That does not cover what Stillpost has to support:
+(`Jmap | Graph`). That does not cover what Dockpost has to support:
 
 - mail over other protocols (Outlook.com through Microsoft Graph in phase 2,
   IMAP through a third-party provider later);
@@ -48,11 +48,11 @@ account offers is decided by its provider, not by the account.
 
 - The account list is provider-neutral: no protocol names in the UI unless a
   provider chooses to show one.
-- `stillpost-model` replaces the `Provider` enum with the provider's add-on
+- `dockpost-model` replaces the `Provider` enum with the provider's add-on
   ID, and the cache stores the contracts each account offers and which of
   them are enabled.
 - The manifest gains an account contribution, validated by
-  `crates/stillpost-addon`.
+  `crates/dockpost-addon`.
 - Removing a provider add-on still requires removing or reassigning its
   accounts first, as the lifecycle rules already state.
 - Until the add-on host exists (#7), the built-in providers implement this in

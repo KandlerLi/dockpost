@@ -1,8 +1,8 @@
-# Stillpost
+# Dockpost
 
 Calm mail. Nothing more.
 
-Stillpost is an open-source mail client for Windows, macOS and Linux with a
+Dockpost is an open-source mail client for Windows, macOS and Linux with a
 deliberately small core. Everything a user sees, including the mail view
 itself, is an add-on that can be disabled, removed or replaced.
 
@@ -28,8 +28,8 @@ signed yet ([#35](https://github.com/KandlerLi/stillpost/issues/35)), so each sy
 
 | System | File | First start |
 |---|---|---|
-| Linux | `.deb`, `.rpm` or `.AppImage` | `sudo apt install ./Stillpost_*.deb`, `sudo dnf install ./Stillpost-*.rpm`, or `chmod +x Stillpost_*.AppImage` and run it. No warning. |
-| macOS | `.dmg` (Apple silicon and Intel) | Move Stillpost to Applications and open it. When macOS refuses, open *System Settings → Privacy & Security* and choose *Open Anyway*, or run `xattr -dr com.apple.quarantine /Applications/Stillpost.app`. |
+| Linux | `.deb`, `.rpm` or `.AppImage` | `sudo apt install ./Dockpost_*.deb`, `sudo dnf install ./Dockpost-*.rpm`, or `chmod +x Dockpost_*.AppImage` and run it. No warning. |
+| macOS | `.dmg` (Apple silicon and Intel) | Move Dockpost to Applications and open it. When macOS refuses, open *System Settings → Privacy & Security* and choose *Open Anyway*, or run `xattr -dr com.apple.quarantine /Applications/Dockpost.app`. |
 | Windows | `.msi` or `-setup.exe` | When SmartScreen warns, choose *More info*, then *Run anyway*. |
 
 ## Repository layout
@@ -37,20 +37,20 @@ signed yet ([#35](https://github.com/KandlerLi/stillpost/issues/35)), so each sy
 | Path | What it is |
 | --- | --- |
 | `ui/` | The shell UI (Svelte, TypeScript, Vite): rail, command palette, design tokens |
-| `crates/stillpost-app` | The desktop app (Tauri 2): window, CSP, capabilities, core commands |
-| `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions; reading and verifying add-on packages |
-| `crates/stillpost-package` | `stillpost-package`, the command authors pack and sign their add-ons with, and that checks the registry's index |
+| `crates/dockpost-app` | The desktop app (Tauri 2): window, CSP, capabilities, core commands |
+| `crates/dockpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions; reading and verifying add-on packages |
+| `crates/dockpost-package` | `dockpost-package`, the command authors pack and sign their add-ons with, and that checks the registry's index |
 | `registry/` | The add-on registry's index, changed by pull request and checked by CI |
-| `crates/stillpost-model` | The provider-neutral mail model: accounts, mailboxes, threads, emails, attachments |
-| `crates/stillpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
-| `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
-| `crates/stillpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
-| `crates/stillpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
-| `crates/stillpost-test-provider` | A deliberately misbehaving provider component for the add-on host's limit tests |
-| `wit/` | The contract between the core and provider components, as WIT interfaces (`stillpost:provider`) |
-| `packages/sdk` | `@stillpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
+| `crates/dockpost-model` | The provider-neutral mail model: accounts, mailboxes, threads, emails, attachments |
+| `crates/dockpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
+| `crates/dockpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
+| `crates/dockpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
+| `crates/dockpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
+| `crates/dockpost-test-provider` | A deliberately misbehaving provider component for the add-on host's limit tests |
+| `wit/` | The contract between the core and provider components, as WIT interfaces (`dockpost:provider`) |
+| `packages/sdk` | `@dockpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
 | `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
-| `packages/components` | `@stillpost/components`, Svelte components for add-on views, styled by the design tokens |
+| `packages/components` | `@dockpost/components`, Svelte components for add-on views, styled by the design tokens |
 | `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, turning an email into an event or task through other views' actions, keyboard shortcuts (J/K, E, Z, U, S, F) |
 | `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
 | `examples/today` | A sample outside add-on, built from the packed SDK packages only: today's events and the tasks due |
@@ -69,12 +69,12 @@ Settings installs a package from a file, or from the add-on registry under
 to list an add-on there.
 
 Two examples go with the guide: [`examples/today`](examples/today), a view
-built only from `@stillpost/sdk` and `@stillpost/components`, and
+built only from `@dockpost/sdk` and `@dockpost/components`, and
 [`examples/notebook`](examples/notebook), a provider. `scripts/build-example.sh`
 builds both the way an outside author would and signs them with a key made for
 that build, into `dist-examples/`.
 
-Install a package under Settings → Add-ons → "Install from file…". Stillpost shows what
+Install a package under Settings → Add-ons → "Install from file…". Dockpost shows what
 the add-on asks for and installs it only once you agree; an update asks again
 only when it asks for more or is signed by another key. An unsigned package
 installs only after a warning. Removing an add-on deletes its settings and its
@@ -116,8 +116,8 @@ server in Docker on `localhost:8080` with the account the test uses:
 
 ```sh
 scripts/stalwart-test-server.sh
-cargo test -p stillpost-core --test stalwart -- --ignored
-docker rm -f stillpost-stalwart   # when done
+cargo test -p dockpost-core --test stalwart -- --ignored
+docker rm -f dockpost-stalwart   # when done
 ```
 
 The end-to-end tests in `e2e/` drive a build of the app through its UI with
@@ -129,7 +129,7 @@ WebKitWebDriver (`webkit2gtk-driver`), `xvfb-run` and `gnome-keyring`:
 npm run e2e
 ```
 
-The mail scenarios run only when `STILLPOST_E2E_STALWART=1` is set and the
+The mail scenarios run only when `DOCKPOST_E2E_STALWART=1` is set and the
 Stalwart test server above is up. To save Actions minutes, CI runs the Stalwart
 and end-to-end jobs only when started by hand (*Run workflow*).
 
@@ -157,5 +157,5 @@ the first release waits until the repository is public.
 
 ## Licence
 
-[MPL-2.0](LICENSE). Add-ons talk to Stillpost only through its contracts, so
+[MPL-2.0](LICENSE). Add-ons talk to Dockpost only through its contracts, so
 they may use any licence.

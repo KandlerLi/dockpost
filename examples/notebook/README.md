@@ -17,5 +17,5 @@ That script builds the example view too. By hand, from the repository root:
 cargo build --locked --release --target wasm32-wasip2 -p notebook-provider
 mkdir -p /tmp/notebook && cp examples/notebook/addon.toml /tmp/notebook/
 cp target/wasm32-wasip2/release/notebook_provider.wasm /tmp/notebook/component.wasm
-stillpost-package pack /tmp/notebook --key ~/.config/stillpost/author.key
+dockpost-package pack /tmp/notebook --key ~/.config/dockpost/author.key
 ```

@@ -8,13 +8,13 @@ export const PROTOCOL = 1;
 
 /** Posted by the view to its parent once the SDK listens for `connect`. */
 export interface ReadyMessage {
-  type: "stillpost:ready";
+  type: "dockpost:ready";
   protocol: typeof PROTOCOL;
 }
 
 /** Posted by the shell to the view's window, with the port as its only transfer. */
 export interface ConnectMessage {
-  type: "stillpost:connect";
+  type: "dockpost:connect";
   protocol: typeof PROTOCOL;
   /** The user's language, resolved against the add-on's `languages`. */
   language: string;
@@ -47,7 +47,7 @@ export function isConnect(data: unknown): data is ConnectMessage {
   return (
     typeof data === "object" &&
     data !== null &&
-    (data as ConnectMessage).type === "stillpost:connect" &&
+    (data as ConnectMessage).type === "dockpost:connect" &&
     (data as ConnectMessage).protocol === PROTOCOL
   );
 }
@@ -56,7 +56,7 @@ export function isReady(data: unknown): data is ReadyMessage {
   return (
     typeof data === "object" &&
     data !== null &&
-    (data as ReadyMessage).type === "stillpost:ready" &&
+    (data as ReadyMessage).type === "dockpost:ready" &&
     (data as ReadyMessage).protocol === PROTOCOL
   );
 }

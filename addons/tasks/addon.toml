@@ -1,4 +1,4 @@
-id          = "stillpost.tasks"
+id          = "dockpost.tasks"
 version     = "0.1.0"
 provides    = ["tasks.view"]
 requires    = ["tasks.store ^1"]

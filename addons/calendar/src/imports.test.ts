@@ -7,7 +7,7 @@ const sources = import.meta.glob(["./**/*.{ts,svelte}", "!./**/*.test.ts"], {
 }) as Record<string, string>;
 
 /** The calendar proves the public API is enough: packages outside it stay out. */
-const PUBLIC = /^(\.|@stillpost\/sdk|@stillpost\/components|svelte)/;
+const PUBLIC = /^(\.|@dockpost\/sdk|@dockpost\/components|svelte)/;
 
 describe("Calendar", () => {
   it("imports only the public SDK, the shared components and its own files", () => {

@@ -1,4 +1,4 @@
-import type { CalendarEvent, EventDetails, Recurrence } from "@stillpost/sdk";
+import type { CalendarEvent, EventDetails, Recurrence } from "@dockpost/sdk";
 
 /** Midnight, local time, on the day of `date`. */
 export function startOfDay(date: Date): Date {

@@ -1,6 +1,6 @@
 export type Theme = "system" | "light" | "dark";
 
-const KEY = "stillpost.theme";
+const KEY = "dockpost.theme";
 
 export function loadTheme(storage: Pick<Storage, "getItem">): Theme {
   const stored = storage.getItem(KEY);
