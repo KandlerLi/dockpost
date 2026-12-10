@@ -115,13 +115,29 @@ export function viewCommands(params: unknown): ViewCommand[] {
 }
 
 /** Answers an add-on view's calls on `port`. Returns a function that sends it messages. */
-export function serve(port: MessagePort, addon: string, call: CoreCall) {
+export function serve(port: MessagePort, addon: string, call: CoreCall, measure?: (line: string) => void) {
   const send = (message: ShellMessage) => port.postMessage(message);
+  /** The shell's own time and the result's size per request, until the view reports its round trip. */
+  const timings = new Map<number, { method: string; shell: number; bytes: number }>();
   port.onmessage = async (event: MessageEvent<Request>) => {
     const { id, method, params } = event.data;
     if (typeof id !== "number" || typeof method !== "string") return;
+    if (measure && method === "shell.measure") {
+      const { id: of, ms } = params as { id: number; ms: number };
+      const t = timings.get(of);
+      timings.delete(of);
+      if (t) {
+        const ports = (ms - t.shell).toFixed(2);
+        measure(`call ${addon} ${t.method} roundtrip=${ms.toFixed(2)} shell=${t.shell.toFixed(2)} ports=${ports} bytes=${t.bytes}`);
+      }
+      send({ kind: "result", id, result: null });
+      return;
+    }
+    const started = performance.now();
     try {
-      send({ kind: "result", id, result: await call(addon, method, params) });
+      const result = await call(addon, method, params);
+      if (measure) timings.set(id, { method, shell: performance.now() - started, bytes: JSON.stringify(result ?? null).length });
+      send({ kind: "result", id, result });
     } catch (error) {
       send({ kind: "error", id, error: errorInfo(error) });
     }

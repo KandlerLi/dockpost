@@ -2,7 +2,7 @@
   import { PROTOCOL, type ConnectMessage, isReady } from "@stillpost/sdk/protocol";
 
   import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
-  import { addonCall, onSyncEvents } from "./core";
+  import { addonCall, measureLog, onSyncEvents } from "./core";
   import { t, viewLanguage, wanted } from "./i18n.svelte";
   import { connected, deliver, registerCommand, shell, unregisterCommands } from "./shell.svelte";
 
@@ -13,6 +13,9 @@
   let disconnect: (() => void) | undefined;
   let sendLanguage: ((language: string) => void) | undefined = $state();
   let sentLanguage = "";
+  const measure = import.meta.env.VITE_MEASURE ? measureLog : undefined;
+  const created = performance.now();
+  let loaded = 0;
 
   $effect(() => {
     const language = viewLanguage(view.languages);
@@ -29,6 +32,7 @@
       stop();
       return;
     }
+    measure?.(`connect ${view.id} load=${(loaded - created).toFixed(1)} ready=${(performance.now() - created).toFixed(1)}`);
     const { port1, port2 } = new MessageChannel();
     sentLanguage = viewLanguage(view.languages);
     const connect: ConnectMessage = { type: "stillpost:connect", protocol: PROTOCOL, language: sentLanguage };
@@ -65,7 +69,7 @@
       }
       return addonCall(addon, method, params);
     };
-    const send = serve(port1, view.id, call);
+    const send = serve(port1, view.id, call, measure);
     const offDelivery = connected(view.id, send);
     sendLanguage = (language) => {
       sentLanguage = language;
@@ -115,6 +119,7 @@
     title={view.title}
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
+    onload={() => (loaded ||= performance.now())}
   ></iframe>
 {/if}
 

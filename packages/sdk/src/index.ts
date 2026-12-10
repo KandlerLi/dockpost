@@ -399,9 +399,15 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
 
   function call<R>(method: string, params: unknown = null): Promise<R> {
     const id = next++;
+    const sent = performance.now();
     return new Promise<R>((resolve, reject) => {
       pending.set(id, { resolve: (v) => resolve(v as R), reject });
       port.postMessage({ id, method, params } satisfies Request);
+    }).finally(() => {
+      // Only in builds made with VITE_MEASURE=1, for docs/decisions/0006; removed otherwise.
+      if (import.meta.env?.VITE_MEASURE && method !== "shell.measure") {
+        void call("shell.measure", { id, ms: performance.now() - sent }).catch(() => {});
+      }
     });
   }
 

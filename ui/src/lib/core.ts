@@ -86,6 +86,9 @@ export function onSyncEvents(listener: (event: SyncEvent) => void): () => void {
   return () => syncListeners.delete(listener);
 }
 
+/** Writes a line to the app's terminal; only builds made with VITE_MEASURE=1 call it. */
+export const measureLog = (line: string) => void invoke("measure_log", { line }).catch(() => {});
+
 export const listAddonViews = () => invoke<AddonView[]>("list_addon_views");
 
 /** What a package asks for, compared with the installed version. */

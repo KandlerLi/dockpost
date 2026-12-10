@@ -320,6 +320,12 @@ fn uninstall_addon(
     addons.uninstall(&id)
 }
 
+/// A measurement from a build made with `VITE_MEASURE=1`; see docs/decisions/0006.
+#[tauri::command]
+fn measure_log(line: String) {
+    eprintln!("[measure] {line}");
+}
+
 #[tauri::command]
 fn list_addons(addons: State<'_, addons::Addons>) -> Vec<addons::InstalledAddon> {
     addons.installed()
@@ -426,6 +432,7 @@ fn main() {
             install_addon,
             uninstall_addon,
             list_addons,
+            measure_log,
             link_events,
             open_link
         ])
