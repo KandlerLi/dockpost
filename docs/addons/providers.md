@@ -119,8 +119,15 @@ job, and a provider whose server has nothing to check, like Notebook, may skip i
   expired OAuth tokens on its own.
 - To the hosts in `network`, it sends the request without credentials.
 - Anything else fails with `not-permitted`.
-- Redirects are returned, not followed: the provider decides whether to follow one.
-- Bodies are JSON strings, and responses are capped at 64 MiB.
+- Any method: `get`, `post`, `put`, `patch`, `delete`, or `other("PROPFIND")`.
+- `headers` go out as given, except `authorization`, `cookie` and the connection's own
+  headers (`host`, `content-length` and the like): the core sets those, and refuses a
+  request that names one.
+- Bodies are text: JSON unless `headers` name another `content-type`, such as
+  `application/xml` for CalDAV.
+- Redirects are returned, not followed: the provider decides whether to follow one, from
+  the `location` among the response's `headers`. Header names arrive in lowercase.
+- Responses are capped at 64 MiB.
 
 ### `database`
 

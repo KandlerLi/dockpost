@@ -4,24 +4,30 @@ package stillpost:provider@1.0.0;
 /// origin of the account being served, with its credentials attached, and the
 /// hosts in the add-on's manifest, without them. Only HTTPS, except on loopback.
 interface http {
-    enum method {
+    variant method {
         get,
         post,
+        put,
         patch,
         delete,
+        /// Any other method, such as `PROPFIND` or `REPORT`.
+        other(string),
     }
 
     record request {
         method: method,
         url: string,
-        /// A JSON body.
+        /// Headers to send, such as `content-type`, `depth` or `if-match`. The core sets
+        /// `authorization`, `cookie` and the connection's headers itself and refuses them here.
+        headers: list<tuple<string, string>>,
+        /// A text body: JSON unless `headers` name another `content-type`.
         body: option<string>,
     }
 
     record response {
         status: u16,
-        /// Where a redirect points, as the server wrote it.
-        location: option<string>,
+        /// The headers, names in lowercase, such as `location` or `etag`.
+        headers: list<tuple<string, string>>,
         body: string,
     }
 

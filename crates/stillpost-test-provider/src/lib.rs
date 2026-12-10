@@ -18,13 +18,20 @@ use stillpost::provider::{database, http};
 struct Test;
 
 impl account::Guest for Test {
-    /// The server's answer is the account's name.
+    /// The server's answer to a PROPFIND is the account's name; the core keeps credentials to itself.
     fn sign_in(server: String) -> Result<SignedIn, account::Error> {
-        let request = http::Request {
-            method: http::Method::Get,
+        let mut request = http::Request {
+            method: http::Method::Other("PROPFIND".to_owned()),
             url: server.clone(),
+            headers: vec![("Authorization".to_owned(), "Basic forged".to_owned())],
             body: None,
         };
+        if !matches!(http::send(&request), Err(http::Error::NotPermitted(_))) {
+            return Err(account::Error::Failed(
+                "the core let a provider set authorization".into(),
+            ));
+        }
+        request.headers = vec![("depth".to_owned(), "0".to_owned())];
         let response =
             http::send(&request).map_err(|e| account::Error::Failed(format!("{e:?}")))?;
         match response.status {

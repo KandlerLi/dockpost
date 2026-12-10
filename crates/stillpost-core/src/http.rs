@@ -5,12 +5,28 @@ use std::time::Duration;
 
 use url::Url;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Method {
     Get,
     Post,
+    Put,
     Patch,
     Delete,
+    /// Any other, such as `PROPFIND`.
+    Other(String),
+}
+
+impl Method {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+            Self::Other(method) => method,
+        }
+    }
 }
 
 /// No `Debug`: a form body can carry an authorization code or a refresh token.
@@ -25,6 +41,8 @@ pub struct HttpRequest {
     pub method: Method,
     pub url: Url,
     pub authorization: Option<String>,
+    /// More headers, from a provider; a `content-type` among them replaces the body's.
+    pub headers: Vec<(String, String)>,
     pub body: Option<Body>,
 }
 
@@ -32,6 +50,8 @@ pub struct HttpRequest {
 pub struct HttpResponse {
     pub status: u16,
     pub location: Option<String>,
+    /// Every header, `location` included, names in lowercase.
+    pub headers: Vec<(String, String)>,
     pub body: String,
 }
 
@@ -118,14 +138,18 @@ impl Transport for ReqwestTransport {
     }
 
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
-        let mut builder = match request.method {
-            Method::Get => self.client.get(request.url),
-            Method::Post => self.client.post(request.url),
-            Method::Patch => self.client.patch(request.url),
-            Method::Delete => self.client.delete(request.url),
-        };
+        let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())
+            .map_err(|_| HttpError(format!("not an HTTP method: {}", request.method.as_str())))?;
+        let mut builder = self.client.request(method, request.url);
         if let Some(authorization) = request.authorization {
             builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
+        }
+        let typed = request
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
+        for (name, value) in request.headers {
+            builder = builder.header(name, value);
         }
         let (content_type, body) = match request.body {
             Some(Body::Json(body)) => ("application/json", Some(body)),
@@ -133,9 +157,10 @@ impl Transport for ReqwestTransport {
             None => ("", None),
         };
         if let Some(body) = body {
-            builder = builder
-                .header(reqwest::header::CONTENT_TYPE, content_type)
-                .body(body);
+            if !typed {
+                builder = builder.header(reqwest::header::CONTENT_TYPE, content_type);
+            }
+            builder = builder.body(body);
         }
         let response = builder.send().await.map_err(|e| HttpError(e.to_string()))?;
         let status = response.status().as_u16();
@@ -144,6 +169,11 @@ impl Transport for ReqwestTransport {
             .get(reqwest::header::LOCATION)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_owned())))
+            .collect();
         let body = response
             .text()
             .await
@@ -151,6 +181,7 @@ impl Transport for ReqwestTransport {
         Ok(HttpResponse {
             status,
             location,
+            headers,
             body,
         })
     }

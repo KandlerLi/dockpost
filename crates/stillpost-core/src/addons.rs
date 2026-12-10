@@ -898,14 +898,17 @@ impl<T: Transport> HostState<T> {
     ) -> Result<crate::HttpResponse, http::Error> {
         let http = Arc::clone(&self.http);
         let request = HttpRequest {
-            method: match request.method {
+            method: match &request.method {
                 http::Method::Get => Method::Get,
                 http::Method::Post => Method::Post,
+                http::Method::Put => Method::Put,
                 http::Method::Patch => Method::Patch,
                 http::Method::Delete => Method::Delete,
+                http::Method::Other(method) => Method::Other(method.clone()),
             },
             url: url.clone(),
             authorization: (*access == Access::Account).then(|| self.credentials.authorization()),
+            headers: request.headers.clone(),
             body: request.body.clone().map(Body::Json),
         };
         http.send(request)
@@ -919,6 +922,11 @@ impl<T: Transport> http::Host for HostState<T> {
         let url = Url::parse(&request.url)
             .map_err(|_| http::Error::NotPermitted(format!("not a URL: {}", request.url)))?;
         let access = self.grant.check(&url).map_err(http::Error::NotPermitted)?;
+        if let Some((name, _)) = request.headers.iter().find(|(name, _)| core_header(name)) {
+            return Err(http::Error::NotPermitted(format!(
+                "the core sets the {name} header"
+            )));
+        }
         let mut response = self.forward(&request, &url, &access).await?;
         let rejected = matches!(response.status, 401 | 403);
         let renewable = matches!(self.credentials, Credentials::OAuth { .. });
@@ -937,10 +945,25 @@ impl<T: Transport> http::Host for HostState<T> {
         }
         Ok(http::Response {
             status: response.status,
-            location: response.location,
+            headers: response.headers,
             body: response.body,
         })
     }
+}
+
+/// Headers only the core sets: credentials, and those of the connection itself.
+fn core_header(name: &str) -> bool {
+    const CORE: [&str; 8] = [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "host",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+        "upgrade",
+    ];
+    CORE.iter().any(|core| name.eq_ignore_ascii_case(core))
 }
 
 impl store::Mailbox {

@@ -13,6 +13,7 @@ const PASSWORD: &str = "correct horse battery staple";
 struct FakeServer {
     routes: Mutex<HashMap<String, VecDeque<HttpResponse>>>,
     log: Mutex<Vec<(String, Option<String>)>>,
+    headers: Mutex<Vec<Vec<(String, String)>>>,
     bodies: Mutex<Vec<String>>,
 }
 
@@ -21,6 +22,9 @@ impl FakeServer {
         let response = HttpResponse {
             status,
             location: location.map(str::to_owned),
+            headers: location
+                .map(|l| vec![("location".to_owned(), l.to_owned())])
+                .unwrap_or_default(),
             body: body.to_owned(),
         };
         self.routes
@@ -37,13 +41,8 @@ impl FakeServer {
     }
 
     fn respond(&self, request: HttpRequest) -> HttpResponse {
-        let method = match request.method {
-            Method::Get => "GET",
-            Method::Post => "POST",
-            Method::Patch => "PATCH",
-            Method::Delete => "DELETE",
-        };
-        let key = format!("{method} {}", request.url);
+        let key = format!("{} {}", request.method.as_str(), request.url);
+        self.headers.lock().unwrap().push(request.headers.clone());
         if let Some(Body::Json(body) | Body::Form(body)) = &request.body {
             self.bodies.lock().unwrap().push(body.clone());
         }
@@ -55,6 +54,7 @@ impl FakeServer {
         let not_found = HttpResponse {
             status: 404,
             location: None,
+            headers: Vec::new(),
             body: String::new(),
         };
         let key = match key.split_once('?') {
@@ -1514,7 +1514,7 @@ async fn signing_in_again_keeps_the_accounts_id() {
 #[tokio::test]
 async fn a_provider_signs_in_to_a_service_that_is_not_mail() {
     let mut core = core(FakeServer::default().route(
-        "GET https://tickets.example.com/",
+        "PROPFIND https://tickets.example.com/",
         200,
         None,
         "Jane's desk",
@@ -1538,6 +1538,10 @@ async fn a_provider_signs_in_to_a_service_that_is_not_mail() {
 
     assert_eq!(account.name, "Jane's desk");
     assert_eq!(account.provider, "org.example.tickets");
+    assert_eq!(
+        core.http.headers.lock().unwrap().as_slice(),
+        [vec![("depth".to_owned(), "0".to_owned())]]
+    );
     assert!(account.uses("org.example.tickets") && !account.uses("mail.store"));
     assert_eq!(
         core.addon_call(&view, "mail.accounts", serde_json::json!(null))
@@ -1556,7 +1560,7 @@ async fn an_installed_provider_serves_accounts_and_leaves_nothing_when_uninstall
     let dir = std::env::temp_dir().join(format!("stillpost-install-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let core = core(FakeServer::default().route(
-        "GET https://tickets.example.com/",
+        "PROPFIND https://tickets.example.com/",
         200,
         None,
         "Jane's desk",

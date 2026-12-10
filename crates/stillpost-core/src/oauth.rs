@@ -102,6 +102,7 @@ pub(crate) async fn discover(http: &impl Transport, issuer: &Url) -> Result<Meta
                 method: Method::Get,
                 url,
                 authorization: None,
+                headers: Vec::new(),
                 body: None,
             })
             .await?;
@@ -136,6 +137,7 @@ pub(crate) async fn register(
             method: Method::Post,
             url: endpoint.clone(),
             authorization: None,
+            headers: Vec::new(),
             body: Some(Body::Json(body.to_string())),
         })
         .await?;
@@ -350,6 +352,7 @@ pub(crate) async fn revoke(http: &impl Transport, endpoint: &Url, client_id: &st
             method: Method::Post,
             url: endpoint.clone(),
             authorization: None,
+            headers: Vec::new(),
             body: Some(Body::Form(form)),
         })
         .await;
@@ -365,6 +368,7 @@ async fn token_request(
             method: Method::Post,
             url: token_endpoint.clone(),
             authorization: None,
+            headers: Vec::new(),
             body: Some(Body::Form(form)),
         })
         .await?;

@@ -278,6 +278,7 @@ impl<T: Transport> Core<T> {
         let request = HttpRequest {
             method: Method::Get,
             authorization: provider.authorization(&url)?,
+            headers: Vec::new(),
             url,
             body: None,
         };

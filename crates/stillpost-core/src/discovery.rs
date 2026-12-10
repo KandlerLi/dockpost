@@ -121,6 +121,7 @@ impl<T: Transport> Core<T> {
                 method: Method::Get,
                 url: url.clone(),
                 authorization: None,
+                headers: Vec::new(),
                 body: None,
             };
             let Ok(response) = self.http.send(request).await else {
