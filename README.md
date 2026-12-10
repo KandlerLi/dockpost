@@ -6,7 +6,8 @@ Stillpost is an open-source mail client for Windows, macOS and Linux with a
 deliberately small core. Everything a user sees, including the mail view
 itself, is an add-on that can be disabled, removed or replaced.
 
-> **Status:** phase 1 in progress. The app starts, but cannot show mail yet.
+> **Status:** before 1.0. Mail, calendars and tasks work with JMAP servers such as
+> Stalwart and with Outlook.com; add-ons install from files.
 
 ## Goals
 
@@ -18,6 +19,18 @@ itself, is an add-on that can be disabled, removed or replaced.
 
 The design, add-on model, security model and roadmap are in
 [docs/architecture.md](docs/architecture.md).
+
+## Installing
+
+Download the installer for your system from the
+[releases page](https://github.com/KandlerLi/stillpost/releases). The builds are not
+signed yet ([#35](https://github.com/KandlerLi/stillpost/issues/35)), so each system warns before the first start:
+
+| System | File | First start |
+|---|---|---|
+| Linux | `.deb`, `.rpm` or `.AppImage` | `sudo apt install ./Stillpost_*.deb`, `sudo dnf install ./Stillpost-*.rpm`, or `chmod +x Stillpost_*.AppImage` and run it. No warning. |
+| macOS | `.dmg` (Apple silicon and Intel) | Move Stillpost to Applications and open it. When macOS refuses, open *System Settings → Privacy & Security* and choose *Open Anyway*, or run `xattr -dr com.apple.quarantine /Applications/Stillpost.app`. |
+| Windows | `.msi` or `-setup.exe` | When SmartScreen warns, choose *More info*, then *Run anyway*. |
 
 ## Repository layout
 
@@ -34,7 +47,7 @@ The design, add-on model, security model and roadmap are in
 | `crates/stillpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
 | `crates/stillpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
 | `crates/stillpost-test-provider` | A deliberately misbehaving provider component for the add-on host's limit tests |
-| `wit/` | The contracts between the core and add-on components, as WIT interfaces (`stillpost:mail`) |
+| `wit/` | The contract between the core and provider components, as WIT interfaces (`stillpost:provider`) |
 | `packages/sdk` | `@stillpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
 | `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
 | `packages/components` | `@stillpost/components`, Svelte components for add-on views, styled by the design tokens |
@@ -119,6 +132,26 @@ npm run e2e
 The mail scenarios run only when `STILLPOST_E2E_STALWART=1` is set and the
 Stalwart test server above is up. To save Actions minutes, CI runs the Stalwart
 and end-to-end jobs only when started by hand (*Run workflow*).
+
+## Releasing
+
+Releases are built by `.github/workflows/release.yml` from a version tag:
+
+1. Set the version in the root `Cargo.toml` (`[workspace.package]`), run `cargo build`
+   so `Cargo.lock` follows, and commit both.
+2. Tag the commit and push the tag; the tag must be `v` plus that version:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. The workflow builds on Linux, macOS and Windows and attaches the installers to a
+   draft release. Install each one on its system and start it.
+4. Write the release notes and publish the draft.
+
+macOS runners count ten times against the Actions minutes of a private repository, so
+the first release waits until the repository is public.
 
 ## Licence
 
