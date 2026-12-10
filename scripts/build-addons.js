@@ -1,5 +1,5 @@
 // Builds every add-on in addons/ into dist-addons/<id>/, which the app embeds.
-import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -7,12 +7,15 @@ import { build } from "vite";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-rmSync(`${root}dist-addons`, { recursive: true, force: true });
+// Built aside and swapped in at the end: `tauri dev` compiles the app, which embeds
+// dist-addons, while this runs, and must never find the folder empty.
+const next = `${root}dist-addons.next`;
+rmSync(next, { recursive: true, force: true });
 for (const dir of readdirSync(`${root}addons`)) {
   const manifest = readFileSync(`${root}addons/${dir}/addon.toml`, "utf8");
   const id = /^id\s*=\s*"([^"]+)"/m.exec(manifest)?.[1];
   if (!id) throw new Error(`addons/${dir}/addon.toml has no id`);
-  const outDir = `${root}dist-addons/${id}`;
+  const outDir = `${next}/${id}`;
   await build({
     configFile: false,
     root: `${root}addons/${dir}`,
@@ -23,3 +26,5 @@ for (const dir of readdirSync(`${root}addons`)) {
   });
   copyFileSync(`${root}addons/${dir}/addon.toml`, `${outDir}/addon.toml`);
 }
+rmSync(`${root}dist-addons`, { recursive: true, force: true });
+renameSync(next, `${root}dist-addons`);
