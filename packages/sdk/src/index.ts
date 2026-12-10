@@ -408,7 +408,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
     const sent = performance.now();
     return new Promise<R>((resolve, reject) => {
       pending.set(id, { resolve: (v) => resolve(v as R), reject });
-      port.postMessage({ id, method, params } satisfies Request);
+      // A JSON copy: the shell forwards JSON anyway, and reactive proxies (Svelte's $state) cannot be cloned.
+      port.postMessage({ id, method, params: JSON.parse(JSON.stringify(params ?? null)) } satisfies Request);
     }).finally(() => {
       // Only in builds made with VITE_MEASURE=1, for docs/decisions/0006; removed otherwise.
       if (import.meta.env?.VITE_MEASURE && method !== "shell.measure") {

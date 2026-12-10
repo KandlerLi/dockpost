@@ -68,6 +68,24 @@ async function inView(title, body) {
   }
 }
 
+/** Waits for `condition`; a timeout reports what the page shows instead. */
+async function waitFor(condition, timeout = 10_000) {
+  await driver.wait(condition, timeout).catch(async (error) => {
+    const shown = await driver.executeScript("return document.body.textContent.replace(/\\s+/g, ' ')");
+    throw new Error(`${error.message}: ${shown}`);
+  });
+}
+
+/** The roles of the folders the seeded message is in, as the server sees them. */
+async function foldersOfSeeded() {
+  const [{ list: boxes }, , { list: [email] }] = await jmap([
+    ["Mailbox/get", { properties: ["role"] }],
+    ["Email/query", { filter: { subject: SUBJECT } }],
+    ["Email/get", { "#ids": { resultOf: "1", name: "Email/query", path: "/ids" }, properties: ["mailboxIds"] }],
+  ]);
+  return Object.keys(email.mailboxIds).map((id) => boxes.find((b) => b.id === id)?.role);
+}
+
 const listed = () => driver.findElements(By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${SUBJECT}")]`));
 
 before(async () => {
@@ -84,7 +102,10 @@ test("an account added through the dialog shows its Inbox", { skip }, async () =
   const form = await driver.wait(until.elementLocated(By.css("dialog form")), 10_000);
   await form.findElement(By.css('input[autocomplete="email"]')).sendKeys(SERVER);
   await form.findElement(By.css("button.primary")).click();
-  const username = await driver.wait(until.elementLocated(By.css('dialog input[autocomplete="username"]')), 20_000);
+  await waitFor(until.elementLocated(By.css("dialog p.found")), 20_000);
+  // Stalwart offers a browser sign-in too; the test signs in with the password.
+  for (const radio of await driver.findElements(By.css('dialog input[type="radio"][value="password"]'))) await radio.click();
+  const username = await driver.findElement(By.css('dialog input[autocomplete="username"]'));
   await username.sendKeys(USER);
   await driver.findElement(By.css('dialog input[type="password"]')).sendKeys(PASSWORD);
   await driver.findElement(By.css("dialog form button.primary")).click();
@@ -94,34 +115,39 @@ test("an account added through the dialog shows its Inbox", { skip }, async () =
 
 test("the seeded message opens", { skip }, async () => {
   await inView("Mail", async () => {
-    await driver.wait(async () => (await listed()).length === 1, 30_000);
+    const inbox = By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Inbox"]]');
+    await driver.wait(until.elementLocated(inbox), 30_000);
+    await driver.findElement(inbox).click();
+    await waitFor(async () => (await listed()).length === 1, 30_000);
     await (await listed())[0].findElement(By.css("button")).click();
     const heading = await driver.wait(until.elementLocated(By.css("article h1")), 10_000);
     assert.equal(await heading.getText(), SUBJECT);
   });
 });
 
-test("archiving takes it out of the Inbox, and Undo brings it back", { skip }, async () => {
+test("archiving moves it to the Archive, and Undo brings it back", { skip }, async () => {
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//article//button[normalize-space(.)="Archive"]')).click();
-    await driver.wait(async () => (await listed()).length === 0, 10_000);
-    await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
-    await driver.wait(async () => (await listed()).length === 1, 10_000);
+    // The list catches up only later, so the toast and the server tell.
+    const undo = await driver.wait(until.elementLocated(By.xpath('//button[normalize-space(.)="Undo"]')), 10_000, "no Undo");
+    await driver.wait(async () => (await foldersOfSeeded()).join() === "archive", 10_000, "not archived on the server");
+    await undo.click();
+    await waitFor(async () => (await foldersOfSeeded()).join() === "inbox");
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).getText()) === SUBJECT);
   });
 });
 
 test("Create event hands the message to the calendar's form", { skip }, async () => {
   await inView("Mail", async () => {
-    await (await listed())[0].findElement(By.css("button")).click();
-    const action = await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Create event"]')), 10_000);
+    const action = await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Create event"]')), 10_000, "no Create event");
     await action.click();
   });
   const frame = await driver.findElement(By.css('iframe[title="Calendar"]'));
-  await driver.wait(until.elementIsVisible(frame), 10_000);
+  await driver.wait(until.elementIsVisible(frame), 10_000, "calendar not shown");
   await driver.switchTo().frame(frame);
   try {
-    const title = await driver.wait(until.elementLocated(By.css("form input.title")), 10_000);
-    await driver.wait(async () => (await title.getAttribute("value")) === SUBJECT, 10_000);
+    const title = await driver.wait(until.elementLocated(By.css("form input.title")), 10_000, "no event form");
+    await driver.wait(async () => (await title.getProperty("value")) === SUBJECT, 10_000, "title not prefilled");
   } finally {
     await driver.switchTo().defaultContent();
   }

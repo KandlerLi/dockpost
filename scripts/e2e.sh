@@ -47,7 +47,7 @@ export STILLPOST_E2E_APP="$target/debug/stillpost" STILLPOST_E2E_FIXTURES="$fixt
 export LANG=en_US.UTF-8 LANGUAGE=en
 session=$(mktemp -d)
 trap 'rm -rf "$session"' EXIT
-HOME="$session" XDG_DATA_HOME="$session/data" xvfb-run -a dbus-run-session -- sh -c '
+HOME="$session" XDG_DATA_HOME="$session/data" xvfb-run -a -s "-screen 0 1920x1200x24" dbus-run-session -- sh -c '
   printf "\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
   exec node --test --test-concurrency=1 e2e/
 '
