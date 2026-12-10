@@ -21,6 +21,11 @@ fn main() {
         "addon_call",
         "link_events",
         "open_link",
+        "list_addons",
+        "inspect_addon",
+        "install_addon",
+        "uninstall_addon",
+        "measure_log",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

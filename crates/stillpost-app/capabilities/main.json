@@ -17,6 +17,11 @@
     "allow-list-addon-views",
     "allow-addon-call",
     "allow-link-events",
-    "allow-open-link"
+    "allow-open-link",
+    "allow-list-addons",
+    "allow-inspect-addon",
+    "allow-install-addon",
+    "allow-uninstall-addon",
+    "allow-measure-log"
   ]
 }

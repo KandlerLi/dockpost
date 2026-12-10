@@ -439,3 +439,30 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("Stillpost failed to start");
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_may_call_every_command_the_app_registers() {
+        let main = include_str!("main.rs");
+        let build = include_str!("../build.rs");
+        let capability = include_str!("../capabilities/main.json");
+        let handler = main
+            .split("generate_handler![")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .unwrap();
+
+        for command in handler.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+            let permission = format!("\"allow-{}\"", command.replace('_', "-"));
+            assert!(
+                build.contains(&format!("\"{command}\"")),
+                "build.rs lacks {command}"
+            );
+            assert!(
+                capability.contains(&permission),
+                "main.json lacks {permission}"
+            );
+        }
+    }
+}
