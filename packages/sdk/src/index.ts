@@ -345,6 +345,12 @@ export function connect(win: Window = window): Promise<Stillpost> {
       if (event.source !== win.parent || !isConnect(event.data) || !port) return;
       win.removeEventListener("message", onMessage);
       const stillpost = client(port, win.document.documentElement, event.data.language);
+      if (import.meta.env?.VITE_MEASURE) {
+        // The bare MessagePort hop, away from start-up: calls only the shell answers.
+        setTimeout(async () => {
+          for (let i = 0; i < 30; i++) await stillpost.actions.list("email");
+        }, 5000 + Math.random() * 5000);
+      }
       // Keys pressed in the view never reach the shell, so the palette shortcut is passed on.
       win.addEventListener("keydown", (key) => {
         if ((key.ctrlKey || key.metaKey) && key.key.toLowerCase() === "k") {
