@@ -51,6 +51,9 @@ jobs:
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
 
+      - name: Cache cargo builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -67,6 +70,8 @@ jobs:
 
   integration:
     name: Integration (Stalwart)
+    # Started by hand (Run workflow) to save Actions minutes.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -75,6 +80,9 @@ jobs:
 
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
+
+      - name: Cache cargo builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Start Stalwart with a test account
         run: scripts/stalwart-test-server.sh
@@ -86,6 +94,42 @@ jobs:
         if: failure()
         run: docker logs stillpost-stalwart
 
+  e2e:
+    name: End-to-end
+    # Started by hand (Run workflow) to save Actions minutes.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Tauri's system libraries and the headless session
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev \
+            webkit2gtk-driver xvfb gnome-keyring dbus-daemon
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Cache cargo builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install tauri-driver
+        run: cargo install --locked tauri-driver@2.2.0
+
+      - name: Install packages
+        run: npm ci --engine-strict
+
+      - name: Start Stalwart with a test account
+        run: scripts/stalwart-test-server.sh
+
+      - name: Run the end-to-end tests
+        run: npm run e2e
+        env:
+          STILLPOST_E2E_STALWART: "1"
+
   deny:
     name: Dependency audit
     runs-on: ubuntu-latest
@@ -94,11 +138,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install the toolchain from rust-toolchain.toml
-        run: rustup toolchain install
-
-      - name: Install cargo-deny
-        run: cargo install --locked cargo-deny@0.22.3
-
       - name: Check advisories, licences, bans and sources
-        run: cargo deny --locked check
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          arguments: --locked

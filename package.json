@@ -12,6 +12,7 @@
     "build": "vite build && node scripts/build-addons.js",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
+    "e2e": "scripts/e2e.sh",
     "tauri": "tauri",
     "build:addons": "node scripts/build-addons.js"
   },
@@ -24,6 +25,7 @@
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@tauri-apps/cli": "2.13.0",
     "@tsconfig/svelte": "5.0.9",
+    "selenium-webdriver": "4.54.0",
     "svelte": "5.60.2",
     "svelte-check": "4.7.9",
     "typescript": "6.0.3",

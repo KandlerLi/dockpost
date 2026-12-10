@@ -1,0 +1,9 @@
+id          = "org.example.notes"
+version     = "1.0.0"
+provides    = ["notes.view"]
+permissions = ["tasks:read"]
+languages   = ["en"]
+
+[contributes.rail]
+icon  = "notes.svg"
+title = "Notes"

@@ -145,6 +145,19 @@ cargo test -p stillpost-core --test stalwart -- --ignored
 docker rm -f stillpost-stalwart   # when done
 ```
 
+The end-to-end tests in `e2e/` drive a build of the app through its UI with
+WebDriver, headless and in a throwaway session (own X server, D-Bus, keyring and
+data folders). On Linux they need `tauri-driver` (`cargo install tauri-driver --locked`),
+WebKitWebDriver (`webkit2gtk-driver`), `xvfb-run` and `gnome-keyring`:
+
+```sh
+npm run e2e
+```
+
+The mail scenarios run only when `STILLPOST_E2E_STALWART=1` is set and the
+Stalwart test server above is up. To save Actions minutes, CI runs the Stalwart
+and end-to-end jobs only when started by hand (*Run workflow*).
+
 ## Licence
 
 [MPL-2.0](LICENSE). Add-ons talk to Stillpost only through its contracts, so

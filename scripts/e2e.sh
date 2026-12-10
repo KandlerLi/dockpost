@@ -1,0 +1,53 @@
+#!/bin/sh
+# Runs the end-to-end tests in e2e/ against a build of the app with its UI embedded,
+# headless and in a throwaway session: its own X server, D-Bus and unlocked keyring, so
+# the tests never see the user's desktop, data or keychain. Needs tauri-driver,
+# WebKitWebDriver (webkit2gtk-driver), Xvfb (xvfb-run) and gnome-keyring.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+target="$root/target/e2e"
+
+# Its own target folder: the embedded UI needs other Tauri features than `tauri dev`.
+CARGO_TARGET_DIR="$target" npx tauri build --debug --no-bundle
+
+# Packages to install: signed, signed by another key, unsigned, and tampered with.
+fixtures="$target/fixtures"
+rm -rf "$fixtures"
+mkdir -p "$fixtures"
+pack() {
+  cargo run -q -p stillpost-package -- "$@"
+}
+keygen() {
+  pack keygen "$fixtures/$1.key" --unencrypted | sed -n 's/^key = //p'
+}
+variant() { # variant <name> <version> [<key name>]
+  dir="$fixtures/$1"
+  cp -R e2e/fixtures/notes "$dir"
+  sed -i "s/^version .*/version     = \"$2\"/" "$dir/addon.toml"
+  if [ $# -eq 3 ]; then
+    key=$(cat "$fixtures/$3.pub")
+    { echo "key         = $key"; cat "$dir/addon.toml"; } > "$dir/addon.toml.new"
+    mv "$dir/addon.toml.new" "$dir/addon.toml"
+    pack pack "$dir" --key "$fixtures/$3.key" --out "$fixtures/$1.zip" >/dev/null
+  else
+    pack pack "$dir" --out "$fixtures/$1.zip" >/dev/null
+  fi
+}
+keygen author > "$fixtures/author.pub"
+keygen other > "$fixtures/other.pub"
+variant signed 1.0.0 author
+variant other-key 1.0.1 other
+variant unsigned 1.0.2
+mkdir "$fixtures/tampered"
+(cd "$fixtures/tampered" && unzip -q ../signed.zip && sed -i 's/Notes<\/h1>/Changed<\/h1>/' index.html && zip -qr ../tampered.zip .)
+
+export STILLPOST_E2E_APP="$target/debug/stillpost" STILLPOST_E2E_FIXTURES="$fixtures"
+export LANG=en_US.UTF-8 LANGUAGE=en
+session=$(mktemp -d)
+trap 'rm -rf "$session"' EXIT
+HOME="$session" XDG_DATA_HOME="$session/data" xvfb-run -a dbus-run-session -- sh -c '
+  printf "\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+  exec node --test --test-concurrency=1 e2e/
+'
