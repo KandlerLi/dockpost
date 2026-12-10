@@ -1,0 +1,10 @@
+id          = "org.example.today"
+version     = "0.1.0"
+provides    = ["today.view"]
+requires    = ["calendar.store ^0.1", "tasks.store ^0.1"]
+permissions = ["calendar:read", "tasks:read"]
+languages   = ["en"]
+
+[contributes.rail]
+icon  = "today.svg"
+title = "Today"

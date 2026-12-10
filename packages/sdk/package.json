@@ -1,9 +1,18 @@
 {
   "name": "@stillpost/sdk",
   "version": "0.1.0",
-  "private": true,
+  "description": "What Stillpost add-on views use to reach the core: typed calls, events and design tokens",
   "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KandlerLi/stillpost.git",
+    "directory": "packages/sdk"
+  },
   "type": "module",
+  "files": [
+    "src",
+    "!src/**/*.test.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./protocol": "./src/protocol.ts",

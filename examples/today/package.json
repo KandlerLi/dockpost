@@ -1,0 +1,19 @@
+{
+  "name": "stillpost-example-today",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && cp addon.toml dist/"
+  },
+  "dependencies": {
+    "@stillpost/components": "^0.1.0",
+    "@stillpost/sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte": "5.60.2",
+    "vite": "8.4.2"
+  }
+}

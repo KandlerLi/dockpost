@@ -18,6 +18,8 @@
     "packages/*/src/**/*.svelte",
     "addons/*/src/**/*.ts",
     "addons/*/src/**/*.svelte",
+    "examples/*/src/**/*.ts",
+    "examples/*/src/**/*.svelte",
     "vite.config.ts",
     "vite.addons.config.ts"
   ]

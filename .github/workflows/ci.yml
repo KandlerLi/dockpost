@@ -31,6 +31,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Proves the SDK packages are enough for an add-on built outside this workspace.
+      - name: Build the example add-on from the packed SDK
+        run: scripts/build-example.sh
+
   rust:
     name: Rust
     runs-on: ubuntu-latest

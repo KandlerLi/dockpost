@@ -1,14 +1,26 @@
 {
   "name": "@stillpost/components",
   "version": "0.1.0",
-  "private": true,
+  "description": "Svelte components for Stillpost add-on views, styled by the shell's design tokens",
   "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KandlerLi/stillpost.git",
+    "directory": "packages/components"
+  },
   "type": "module",
+  "files": [
+    "src",
+    "!src/**/*.test.ts"
+  ],
   "svelte": "./src/index.ts",
   "exports": {
     ".": {
       "svelte": "./src/index.ts",
       "default": "./src/index.ts"
     }
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
   }
 }

@@ -38,6 +38,7 @@ The design, add-on model, security model and roadmap are in
 | `packages/components` | `@stillpost/components`, Svelte components for add-on views, styled by the design tokens |
 | `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, turning an email into an event or task through other views' actions, keyboard shortcuts (J/K, E, Z, U, S, F) |
 | `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
+| `examples/today` | A sample outside add-on, built from the packed SDK packages only: today's events and the tasks due |
 | `addons/tasks` | The default tasks view, filling the `tasks.view` slot through the SDK only: tasks due today across lists, every list of every account, adding, completing, starring and editing tasks (title, notes, due day), keyboard shortcuts (N, T, J/K, X, E) |
 
 The remaining core services and the first add-ons follow in phase 1.
@@ -77,6 +78,11 @@ archive with `addon.toml` at its root, next to a view's built files
 ```sh
 cd dist && zip -r ../org.example.notes.zip .
 ```
+
+[`examples/today`](examples/today) is such an add-on, depending only on
+`@stillpost/sdk` and `@stillpost/components`; `scripts/build-example.sh` builds
+it in a folder outside this workspace from the packages as npm packs them, into
+`dist-examples/org.example.today.zip`.
 
 Install it under Settings → Add-ons → "Install from file…". Stillpost shows what
 the add-on asks for and installs it only once you agree; an update asks again
