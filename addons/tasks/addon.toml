@@ -1,7 +1,7 @@
 id          = "stillpost.tasks"
 version     = "0.1.0"
 provides    = ["tasks.view"]
-requires    = ["tasks.store ^0.1"]
+requires    = ["tasks.store ^1"]
 permissions = ["tasks:read", "tasks:write"]
 languages   = ["en", "de"]
 

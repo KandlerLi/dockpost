@@ -75,14 +75,13 @@ Unknown fields are refused, so are unknown permissions. The fields:
 | `version` | Semantic versioning. The registry offers the highest listed version as an update. |
 | `key` | The author's Ed25519 public key in minisign format. A package whose signature does not verify against it is refused. See [Packaging and signing](#packaging-and-signing). |
 | `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Stillpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
-| `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^0.1"`. Read but not enforced yet; state it anyway. |
+| `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^1"`: `mail.store`, `calendar.store` or `tasks.store`. Stillpost refuses an add-on whose range it does not serve. See [Versioning](versioning.md). |
 | `permissions` | What its SDK calls may do. See [Permissions](#permissions). |
 | `network` | Providers only: plain hostnames it may reach without the account's credentials, such as `api.example.com`. No scheme, port or wildcard. |
 | `languages` | The languages its strings come in. A view needs `en`. |
 | `[contributes.rail]` | Required for a view: `title`, and `icon`, an `.svg` or `.png` inside the package. The rail draws it as a silhouette in the theme's colours: draw it on a 24×24 grid, with the shape opaque and the rest transparent. Only its alpha counts, so its colours, `currentColor` included, do not matter. |
 | `[[contributes.actions]]` | Actions other views can invoke with data. See [Actions](#actions-between-views). |
 | `[contributes.account]` | Providers only: how accounts are found and signed in. See [Writing a provider](providers.md#the-manifest). |
-| `contributes.commands`, `contributes.settings` | Reserved. Views register palette commands at run time instead, with `shell.commands`. |
 
 ## Permissions
 
@@ -99,7 +98,6 @@ installing, and again when an update asks for more.
 | `calendar:write` | `calendar.create`, `update`, `remove` |
 | `tasks:read` | `tasks.lists`, `tasks` |
 | `tasks:write` | `tasks.create`, `update`, `remove` |
-| `contacts:read`, `contacts:write`, `notifications` | Reserved for contracts that are not built yet. |
 
 Storage, commands and actions need no permission. Ask only for what the add-on uses.
 

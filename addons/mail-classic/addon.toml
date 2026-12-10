@@ -1,7 +1,7 @@
 id          = "stillpost.mail-classic"
 version     = "0.1.0"
 provides    = ["mail.view"]
-requires    = ["mail.store ^0.1"]
+requires    = ["mail.store ^1"]
 permissions = ["mail:read", "mail:write", "mail:send"]
 languages   = ["en", "de"]
 

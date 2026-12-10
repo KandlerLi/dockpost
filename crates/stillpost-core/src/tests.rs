@@ -901,7 +901,7 @@ async fn add_ons_reach_mail_only_with_the_mail_read_permission() {
     let (core, id) = synced_account(server("sync.example.com").route(API, 200, None, &first)).await;
     core.sync_account(&id).await.unwrap();
     let reader = addon(r#"["mail:read"]"#);
-    let stranger = addon(r#"["notifications"]"#);
+    let stranger = addon(r#"["tasks:read"]"#);
 
     for method in ["mail.accounts", "mail.mailboxes", "mail.emails"] {
         let error = core

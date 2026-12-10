@@ -68,6 +68,19 @@ impl Manifest {
                 return Err(Error::IncompleteDomains);
             }
         }
+        for requirement in &manifest.requires {
+            let name = requirement.capability.as_str();
+            match CONTRACTS.iter().find(|(contract, _)| *contract == name) {
+                Some((_, version)) if requirement.version.matches(&contract_version(version)) => {}
+                Some((_, version)) => {
+                    return Err(Error::Unsupported(
+                        format!("{name} {version}"),
+                        requirement.to_string(),
+                    ));
+                }
+                None => return Err(Error::UnknownContract(name.to_owned())),
+            }
+        }
         let actions = &manifest.contributes.actions;
         let twice = actions
             .iter()
@@ -103,6 +116,21 @@ pub enum Error {
     NoRail,
     #[error("the icon must be an .svg or .png file inside the add-on: {0:?}")]
     InvalidIcon(String),
+    #[error("this Stillpost offers {0}, but the add-on requires {1}")]
+    Unsupported(String, String),
+    #[error("Stillpost offers no contract named {0}")]
+    UnknownContract(String),
+}
+
+/// The contracts this Stillpost serves to add-ons, and their versions; see docs/addons/versioning.md.
+pub const CONTRACTS: &[(&str, &str)] = &[
+    ("mail.store", "1.0.0"),
+    ("calendar.store", "1.0.0"),
+    ("tasks.store", "1.0.0"),
+];
+
+fn contract_version(version: &str) -> Version {
+    version.parse().expect("CONTRACTS holds valid versions")
 }
 
 /// A file inside the add-on, as a package path: relative, without `..`, an image.
@@ -232,6 +260,12 @@ pub struct Requirement {
     pub version: VersionReq,
 }
 
+impl fmt::Display for Requirement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.capability.as_str(), self.version)
+    }
+}
+
 impl TryFrom<String> for Requirement {
     type Error = InvalidValue;
 
@@ -266,12 +300,6 @@ pub enum Permission {
     TasksRead,
     #[serde(rename = "tasks:write")]
     TasksWrite,
-    #[serde(rename = "contacts:read")]
-    ContactsRead,
-    #[serde(rename = "contacts:write")]
-    ContactsWrite,
-    #[serde(rename = "notifications")]
-    Notifications,
 }
 
 impl Permission {
@@ -285,9 +313,6 @@ impl Permission {
             Self::CalendarWrite => "calendar:write",
             Self::TasksRead => "tasks:read",
             Self::TasksWrite => "tasks:write",
-            Self::ContactsRead => "contacts:read",
-            Self::ContactsWrite => "contacts:write",
-            Self::Notifications => "notifications",
         }
     }
 }
@@ -322,9 +347,6 @@ pub struct Contributes {
     pub rail: Option<RailEntry>,
     /// How its accounts are set up; only providers contribute one.
     pub account: Option<AccountEntry>,
-    #[serde(default)]
-    pub commands: Vec<String>,
-    pub settings: Option<String>,
     /// What the add-on does for others when they hand it data.
     #[serde(default)]
     pub actions: Vec<ActionEntry>,
@@ -413,14 +435,12 @@ id          = "org.example.inbox-zero"
 version     = "0.3.0"
 provides    = ["mail.view"]
 requires    = ["mail.store ^1"]
-permissions = ["mail:read", "mail:write", "notifications"]
+permissions = ["mail:read", "mail:write"]
 network     = []
 languages   = ["en", "de"]
 
 [contributes]
-rail     = { icon = "inbox.svg", title = "Inbox Zero" }
-commands = ["snooze", "archive-all"]
-settings = "settings.json"
+rail = { icon = "inbox.svg", title = "Inbox Zero" }
 "#;
 
     #[test]
@@ -430,16 +450,7 @@ settings = "settings.json"
         assert_eq!(m.version, Version::new(0, 3, 0));
         assert_eq!(m.provides[0].as_str(), "mail.view");
         assert_eq!(m.requires[0].capability.as_str(), "mail.store");
-        assert!(m.requires[0].version.matches(&Version::new(1, 4, 0)));
-        assert!(!m.requires[0].version.matches(&Version::new(2, 0, 0)));
-        assert_eq!(
-            m.permissions,
-            [
-                Permission::MailRead,
-                Permission::MailWrite,
-                Permission::Notifications
-            ]
-        );
+        assert_eq!(m.permissions, [Permission::MailRead, Permission::MailWrite]);
         assert!(m.network.is_empty());
         assert_eq!(m.contributes.rail.unwrap().title, "Inbox Zero");
     }
@@ -571,9 +582,6 @@ settings = "settings.json"
             "calendar:write",
             "tasks:read",
             "tasks:write",
-            "contacts:read",
-            "contacts:write",
-            "notifications",
         ];
         let manifest =
             format!("id = \"org.example.all\"\nversion = \"1.0.0\"\npermissions = {names:?}");
@@ -613,6 +621,27 @@ settings = "settings.json"
         assert_eq!(
             Manifest::parse(text).unwrap().network[0].as_str(),
             "graph.microsoft.com"
+        );
+    }
+
+    #[test]
+    fn requires_only_contracts_this_stillpost_offers() {
+        let manifest = |req: &str| {
+            format!("id = \"org.example.a\"\nversion = \"1.0.0\"\nrequires = [\"{req}\"]")
+        };
+
+        assert!(Manifest::parse(&manifest("tasks.store ^1")).is_ok());
+        assert!(Manifest::parse(&manifest("tasks.store >=1.0, <3")).is_ok());
+        assert!(matches!(
+            Manifest::parse(&manifest("tasks.store ^1.1")),
+            Err(Error::Unsupported(offered, required)) if offered == "tasks.store 1.0.0" && required == "tasks.store ^1.1"
+        ));
+        assert!(matches!(
+            Manifest::parse(&manifest("mail.store ^0.1")),
+            Err(Error::Unsupported(..))
+        ));
+        assert!(
+            matches!(Manifest::parse(&manifest("notes.view ^1")), Err(Error::UnknownContract(name)) if name == "notes.view")
         );
     }
 
