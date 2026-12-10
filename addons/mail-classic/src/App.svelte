@@ -30,6 +30,7 @@
   let reading: Email | null = $state(null);
   let message: RenderedMessage | null = $state(null);
   let error: string | null = $state(null);
+  let loadError: string | null = $state(null);
   let focus = $state(false);
   let drafts: Draft[] = $state([]);
   let outbox: QueuedMessage[] = $state([]);
@@ -51,9 +52,9 @@
         drafts = await stillpost.mail.drafts(open.account);
         outbox = await stillpost.mail.outbox(open.account);
       }
-      error = null;
+      loadError = null;
     } catch (e) {
-      error = errorMessage(e);
+      loadError = errorMessage(e);
     }
   }
 
@@ -272,7 +273,13 @@
   <Folders {stillpost} {accounts} {folders} {open} onopen={openFolder} />
 
   <section class="list" aria-label={t("list")}>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
+    {#if error}
+      <p class="error" role="alert">
+        {error}
+        <button class="dismiss" aria-label={t("error.dismiss")} onclick={() => (error = null)}>×</button>
+      </p>
+    {/if}
     {#each outbox as entry (entry.id)}
       <div class="outbox" class:failed={entry.failed} role="status">
         {#if entry.failed}
@@ -550,5 +557,11 @@
   .error {
     color: #c2362f;
     margin: 8px 14px;
+  }
+  .dismiss {
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
   }
 </style>

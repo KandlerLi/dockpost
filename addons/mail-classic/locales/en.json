@@ -87,5 +87,6 @@
   "error.unexpected-response": "The server sent an unexpected response ({detail})",
   "error.unknown-account": "This account no longer exists",
   "error.cache": "The local mail cache failed ({detail})",
-  "list.unread": "Unread"
+  "list.unread": "Unread",
+  "error.dismiss": "Dismiss"
 }

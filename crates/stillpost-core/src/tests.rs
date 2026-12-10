@@ -2026,7 +2026,15 @@ async fn an_outlook_address_leads_to_microsoft_sign_in_without_probing() {
 #[tokio::test]
 async fn signs_in_to_outlook_with_the_registered_app() {
     let token = "POST https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
-    let server = graph_server().route(
+    // Its own remote id: the keychain is shared, and graph_account stores a password for the usual one.
+    let server = FakeServer::default()
+        .route(
+            &format!("GET {GRAPH}/me?$select=id,displayName,mail,userPrincipalName"),
+            200,
+            None,
+            r#"{"id":"0e5d8c4b7a2f1e93","displayName":"Jane Doe","mail":null,"userPrincipalName":"jane@example.com"}"#,
+        )
+        .route(
         token,
         200,
         None,
