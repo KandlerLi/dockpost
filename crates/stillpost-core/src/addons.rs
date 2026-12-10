@@ -194,6 +194,8 @@ fn addon(error: impl std::fmt::Display) -> Error {
 pub(crate) struct Provider<T: Transport> {
     /// The add-on ID accounts it serves are stored under.
     pub(crate) id: String,
+    /// Comes with the app, so it is never replaced or removed.
+    pub(crate) built_in: bool,
     pub(crate) account: Option<stillpost_addon::AccountEntry>,
     signs_in: account_bindings::AccountProviderPre<HostState<T>>,
     /// Only for providers of `mail.store`.
@@ -228,7 +230,21 @@ impl<T: Transport> Provider<T> {
             .get_or_init(|| Component::new(engine(), bytes).map_err(|e| e.to_string()))
             .as_ref()
             .map_err(addon)?;
-        Self::load(manifest, component, Limits::PROVIDER)
+        let mut provider = Self::load(manifest, component, Limits::PROVIDER)?;
+        provider.built_in = true;
+        Ok(provider)
+    }
+
+    /// Compiles an installed package's component.
+    pub(crate) fn from_package(package: &stillpost_addon::Package) -> Result<Self, Error> {
+        let bytes = package.component().ok_or_else(|| {
+            Error::Addon(format!(
+                "{} provides no store",
+                package.manifest.id.as_str()
+            ))
+        })?;
+        let component = Component::new(engine(), bytes).map_err(addon)?;
+        Self::link(package.manifest.clone(), &component, Limits::PROVIDER)
     }
 
     /// Checks the manifest and links the component against only the host interfaces a
@@ -238,7 +254,10 @@ impl<T: Transport> Provider<T> {
         component: &Component,
         limits: Limits,
     ) -> Result<Self, Error> {
-        let manifest = Manifest::parse(manifest).map_err(addon)?;
+        Self::link(Manifest::parse(manifest).map_err(addon)?, component, limits)
+    }
+
+    fn link(manifest: Manifest, component: &Component, limits: Limits) -> Result<Self, Error> {
         let mut linker = Linker::new(engine());
         add_wasi_basics(&mut linker).map_err(addon)?;
         http::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
@@ -248,6 +267,7 @@ impl<T: Transport> Provider<T> {
         let serves_mail = serves("mail.store");
         Ok(Self {
             id: manifest.id.as_str().to_owned(),
+            built_in: false,
             account: manifest.contributes.account.clone(),
             signs_in: account_bindings::AccountProviderPre::new(pre.clone()).map_err(addon)?,
             calendar: serves("calendar.store")

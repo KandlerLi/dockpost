@@ -1551,6 +1551,68 @@ async fn a_provider_signs_in_to_a_service_that_is_not_mail() {
     ));
 }
 
+#[tokio::test]
+async fn an_installed_provider_serves_accounts_and_leaves_nothing_when_uninstalled() {
+    let dir = std::env::temp_dir().join(format!("stillpost-install-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = core(FakeServer::default().route(
+        "GET https://tickets.example.com/",
+        200,
+        None,
+        "Jane's desk",
+    ))
+    .with_addon_data(&dir, [7; 32]);
+    let manifest = "id = \"org.example.tickets\"\nversion = \"0.1.0\"\n\
+                    provides = [\"tickets.store\"]\n\
+                    [contributes.account]\nsign-in = [\"password\"]";
+    let package = stillpost_addon::Package {
+        manifest: stillpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(
+            stillpost_addon::COMPONENT.to_owned(),
+            TEST_PROVIDER.to_vec(),
+        )]
+        .into(),
+    };
+    let tickets = "org.example.tickets";
+
+    core.install_provider(&package).unwrap();
+    let account = core
+        .add_account(
+            tickets,
+            "tickets.example.com",
+            "jane",
+            Secret::new(PASSWORD),
+        )
+        .await
+        .unwrap();
+    std::fs::write(dir.join(format!("{tickets}.db")), b"").unwrap();
+    core.cache()
+        .set_addon_value(tickets, "k", Some("1"))
+        .unwrap();
+
+    assert!(matches!(
+        core.uninstall_addon(tickets),
+        Err(Error::AddonInUse(_))
+    ));
+    assert!(matches!(
+        core.uninstall_addon(JMAP),
+        Err(Error::BuiltInAddon(_))
+    ));
+    assert!(matches!(
+        core.install_provider(&stillpost_addon::Package {
+            manifest: stillpost_addon::Manifest::parse(&manifest.replace(tickets, JMAP)).unwrap(),
+            ..package.clone()
+        }),
+        Err(Error::BuiltInAddon(_))
+    ));
+    core.remove_account(&account.id).await.unwrap();
+    core.uninstall_addon(tickets).unwrap();
+    assert!(core.account_providers().iter().all(|p| p.id != tickets));
+    assert!(!dir.join(format!("{tickets}.db")).exists());
+    assert_eq!(core.cache().addon_value(tickets, "k").unwrap(), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_cache_key_is_created_once_and_kept_in_the_keychain() {
     mock_keychain();

@@ -19,7 +19,8 @@ mod sync;
 mod tasks;
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use stillpost_cache::Cache;
 use stillpost_model::{Account, AccountId, Contract, Mailbox};
@@ -83,6 +84,10 @@ pub enum Error {
     /// An add-on could not be loaded or crashed.
     #[error("add-on error: {0}")]
     Addon(String),
+    #[error("accounts still use {0}; remove them first")]
+    AddonInUse(String),
+    #[error("{0} comes with Stillpost and cannot be replaced or removed")]
+    BuiltInAddon(String),
 }
 
 impl From<keyring_core::Error> for Error {
@@ -105,7 +110,9 @@ pub struct Core<T: Transport> {
     cache: Mutex<Cache>,
     http: Arc<T>,
     /// The installed provider add-ons; the built-in JMAP provider comes first.
-    providers: Vec<addons::Provider<T>>,
+    providers: RwLock<Vec<Arc<addons::Provider<T>>>>,
+    /// Where provider databases live, and their key; without it they live in memory.
+    addon_data: Option<(PathBuf, [u8; 32])>,
     /// Rendered messages by the unguessable token in their URL, newest last.
     pages: Mutex<VecDeque<(String, render::Rendered)>>,
     /// One outbox replay at a time, so nothing is sent or changed twice.
@@ -118,7 +125,11 @@ impl<T: Transport> Core<T> {
         Ok(Self {
             cache: Mutex::new(cache),
             http: Arc::new(http),
-            providers: vec![addons::Provider::jmap()?, addons::Provider::graph()?],
+            providers: RwLock::new(vec![
+                Arc::new(addons::Provider::jmap()?),
+                Arc::new(addons::Provider::graph()?),
+            ]),
+            addon_data: None,
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
         })
@@ -127,11 +138,71 @@ impl<T: Transport> Core<T> {
     /// Keeps each provider's own database in `dir`, encrypted with `key`; without this
     /// they live in memory.
     pub fn with_addon_data(mut self, dir: &std::path::Path, key: [u8; 32]) -> Self {
-        for provider in &mut self.providers {
-            let file = dir.join(format!("{}.db", provider.id));
-            provider.keep_data_in(file, key);
+        let providers = self
+            .providers
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        for provider in providers {
+            let provider = Arc::get_mut(provider).expect("no provider is shared before start");
+            provider.keep_data_in(dir.join(format!("{}.db", provider.id)), key);
         }
+        self.addon_data = Some((dir.to_owned(), key));
         self
+    }
+
+    /// Loads a provider add-on from its package, replacing an installed one of the same ID.
+    pub fn install_provider(&self, package: &stillpost_addon::Package) -> Result<(), Error> {
+        let id = package.manifest.id.as_str();
+        let mut provider = addons::Provider::from_package(package)?;
+        if let Some((dir, key)) = &self.addon_data {
+            provider.keep_data_in(dir.join(format!("{id}.db")), *key);
+        }
+        let mut providers = self
+            .providers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if providers.iter().any(|p| p.id == id && p.built_in) {
+            return Err(Error::BuiltInAddon(id.to_owned()));
+        }
+        providers.retain(|p| p.id != id);
+        providers.push(Arc::new(provider));
+        Ok(())
+    }
+
+    /// Forgets an installed add-on: its provider, while no account uses it, its database
+    /// and the settings it kept.
+    pub fn uninstall_addon(&self, id: &str) -> Result<(), Error> {
+        if self.accounts()?.iter().any(|a| a.provider == id) {
+            return Err(Error::AddonInUse(id.to_owned()));
+        }
+        {
+            let mut providers = self
+                .providers
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            if providers.iter().any(|p| p.id == id && p.built_in) {
+                return Err(Error::BuiltInAddon(id.to_owned()));
+            }
+            providers.retain(|p| p.id != id);
+        }
+        if let Some((dir, _)) = &self.addon_data {
+            match std::fs::remove_file(dir.join(format!("{id}.db"))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(Error::Addon(format!("cannot delete its database: {e}")));
+                }
+                _ => {}
+            }
+        }
+        self.cache().remove_addon_values(id)?;
+        Ok(())
+    }
+
+    /// Every installed provider, as of now.
+    fn providers(&self) -> Vec<Arc<addons::Provider<T>>> {
+        self.providers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Signs in with a username and an (app) password to `server`, a host name or URL,
@@ -163,11 +234,8 @@ impl<T: Transport> Core<T> {
     ) -> Result<Account, Error> {
         let signed_at = server_url(server)?;
         let loopback = oauth::Loopback::bind().await?;
-        let fixed = self
-            .provider(provider)?
-            .account
-            .as_ref()
-            .and_then(|a| a.oauth.as_ref());
+        let entry = self.provider(provider)?;
+        let fixed = entry.account.as_ref().and_then(|a| a.oauth.as_ref());
         let (metadata, client_id) = match fixed {
             Some(entry) => (oauth::Metadata::fixed(entry)?, entry.client_id.clone()),
             None => {
@@ -342,16 +410,16 @@ impl<T: Transport> Core<T> {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn provider(&self, id: &str) -> Result<&addons::Provider<T>, Error> {
-        self.providers
-            .iter()
+    fn provider(&self, id: &str) -> Result<Arc<addons::Provider<T>>, Error> {
+        self.providers()
+            .into_iter()
             .find(|p| p.id == id)
             .ok_or_else(|| Error::UnknownProvider(id.to_owned()))
     }
 
     #[cfg(test)]
     fn install(&mut self, provider: addons::Provider<T>) {
-        self.providers.push(provider);
+        self.providers.get_mut().unwrap().push(Arc::new(provider));
     }
 
     fn account(&self, id: &AccountId) -> Result<Account, Error> {

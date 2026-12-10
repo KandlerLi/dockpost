@@ -67,6 +67,23 @@ accepts = "email"
 Unknown fields and unknown permissions are rejected. Network hosts are plain
 hostnames: no scheme, port or wildcard.
 
+## Add-on packages
+
+An add-on built outside this repository is installed from a package: a zip
+archive with `addon.toml` at its root, next to a view's built files
+(`index.html` and what it loads) and, for a provider, its component as
+`component.wasm`. From an add-on's build output:
+
+```sh
+cd dist && zip -r ../org.example.notes.zip .
+```
+
+Install it under Settings → Add-ons → "Install from file…". Stillpost shows what
+the add-on asks for and installs it only once you agree; an update asks again
+only when it asks for more. IDs starting with `stillpost.` are kept for the
+built-in add-ons. Removing an add-on deletes its settings and its database; a
+provider can be removed once no account uses it.
+
 ## Development
 
 Requires [rustup](https://rustup.rs) (the toolchain version and the

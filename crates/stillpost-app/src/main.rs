@@ -265,7 +265,64 @@ async fn addon_call(
             &[("addon", &addon)],
         )
     })?;
-    Ok(core.addon_call(manifest, &method, params).await?)
+    Ok(core.addon_call(&manifest, &method, params).await?)
+}
+
+/// A package file's bytes, sent as the raw request body.
+fn package_bytes(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, ErrorInfo> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        _ => Err(ErrorInfo::new(
+            "invalid-params",
+            "send the package as raw bytes",
+            &[("method", "install_addon")],
+        )),
+    }
+}
+
+/// What a package asks for, before the user agrees to install it.
+#[tauri::command]
+fn inspect_addon(
+    addons: State<'_, addons::Addons>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<addons::AddonSummary, ErrorInfo> {
+    Ok(addons.inspect(&package_bytes(&request)?)?.1)
+}
+
+/// Installs or updates an add-on from a package the user agreed to.
+#[tauri::command]
+async fn install_addon(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), ErrorInfo> {
+    let bytes = package_bytes(&request)?;
+    // Compiling a component takes a while; the window stays responsive meanwhile.
+    tauri::async_runtime::spawn_blocking(move || {
+        let addons = app.state::<addons::Addons>();
+        let (package, _) = addons.inspect(&bytes)?;
+        if package.component().is_some() {
+            app.state::<AppCore>().install_provider(&package)?;
+        }
+        addons.install(&package, &bytes)
+    })
+    .await
+    .map_err(|e| ErrorInfo::new("addon", e.to_string(), &[("detail", &e.to_string())]))?
+}
+
+/// Removes an installed add-on with its settings and database.
+#[tauri::command]
+fn uninstall_addon(
+    core: State<'_, AppCore>,
+    addons: State<'_, addons::Addons>,
+    id: String,
+) -> Result<(), ErrorInfo> {
+    if addons::Addons::is_built_in(&id) {
+        return Err(stillpost_core::Error::BuiltInAddon(id).into());
+    }
+    core.uninstall_addon(&id)?;
+    addons.uninstall(&id)
+}
+
+#[tauri::command]
+fn list_addons(addons: State<'_, addons::Addons>) -> Vec<addons::InstalledAddon> {
+    addons.installed()
 }
 
 #[tauri::command]
@@ -320,11 +377,21 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let cache = Cache::open(&dir.join("cache.db"), &key)?;
     let core =
         Core::new(cache, ReqwestTransport::new()?)?.with_addon_data(&dir.join("addons"), key);
+    let (addons, packages) =
+        addons::Addons::built_in()?.with_installed(&dir.join("addons").join("packages"));
+    for package in packages.iter().filter(|p| p.component().is_some()) {
+        if let Err(e) = core.install_provider(package) {
+            eprintln!(
+                "cannot load the provider {}: {e}",
+                package.manifest.id.as_str()
+            );
+        }
+    }
     let accounts = core.accounts()?;
     app.manage(core);
     app.manage(Watchers::default());
     app.manage(messages::Links::default());
-    app.manage(addons::Addons::built_in()?);
+    app.manage(addons);
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -334,7 +401,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .register_uri_scheme_protocol(addons::SCHEME, |_, request| addons::serve(request))
+        .register_uri_scheme_protocol(addons::SCHEME, |ctx, request| {
+            addons::serve(&ctx.app_handle().state(), request)
+        })
         .register_uri_scheme_protocol(render::MESSAGE_SCHEME, |ctx, request| {
             let app = ctx.app_handle();
             messages::serve(&app.state(), &app.state(), request)
@@ -353,6 +422,10 @@ fn main() {
             sync_events,
             list_addon_views,
             addon_call,
+            inspect_addon,
+            install_addon,
+            uninstall_addon,
+            list_addons,
             link_events,
             open_link
         ])

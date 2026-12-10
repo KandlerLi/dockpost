@@ -275,6 +275,13 @@ impl Cache {
         Ok(())
     }
 
+    /// Forgets every key an add-on stored.
+    pub fn remove_addon_values(&self, addon: &str) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM addon_storage WHERE addon = ?1", [addon])?;
+        Ok(())
+    }
+
     /// How many keys an add-on stores, and their values' total length in bytes.
     pub fn addon_usage(&self, addon: &str) -> Result<(u64, u64), Error> {
         Ok(self.conn.query_row(

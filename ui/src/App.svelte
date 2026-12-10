@@ -10,17 +10,19 @@
   import Logo from "./lib/Logo.svelte";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
-  import { registerCommand, shell } from "./lib/shell.svelte";
+  import { registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
   let views: AddonView[] = $state([]);
-  listAddonViews()
-    .then((all) => {
+  const showViews = (all: AddonView[]) => {
       views = all.filter((v) => v.slot?.endsWith(".view"));
       shell.views = views;
       shell.rail = views.map(({ id, title }) => ({ id, title }));
-      shell.active = (views.find((v) => v.slot === "mail.view") ?? views[0])?.id ?? null;
+      if (!views.some((v) => v.id === shell.active)) {
+        shell.active = (views.find((v) => v.slot === "mail.view") ?? views[0])?.id ?? null;
+      }
+      unregisterCommands("open-");
       for (const view of views) {
         registerCommand({
           id: `open-${view.id}`,
@@ -32,8 +34,14 @@
           },
         });
       }
-    })
-    .catch(() => {});
+  };
+
+  $effect(() => {
+    void shell.addonsChanged;
+    listAddonViews()
+      .then(showViews)
+      .catch(() => {});
+  });
 
   $effect(() => {
     document.documentElement.lang = wanted();
@@ -52,7 +60,7 @@
 <div class="shell">
   <Rail />
   <main data-dock="main">
-    {#each views as view (view.id)}
+    {#each views as view (`${view.id}@${view.version}`)}
       <div class="view" hidden={shell.active !== view.id}><AddonFrame {view} /></div>
     {:else}
       <div class="empty">

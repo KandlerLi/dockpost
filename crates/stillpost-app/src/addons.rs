@@ -1,10 +1,15 @@
-//! The built-in add-ons' views: their manifests, and the `stillpost-addon:` scheme
-//! that serves their files to sandboxed iframes, each under its own CSP.
+//! The add-ons' views, built in or installed from packages: their manifests, and the
+//! `stillpost-addon:` scheme that serves their files to sandboxed iframes, each under its
+//! own CSP.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use serde::Serialize;
-use stillpost_addon::Manifest;
+use stillpost_addon::{Manifest, Package};
+use stillpost_core::ErrorInfo;
 use tauri::http::{Request, Response, StatusCode, header};
 
 mod embedded {
@@ -26,6 +31,7 @@ const SHELL: &str = "http://localhost:1420 tauri://localhost http://tauri.localh
 #[derive(Debug, Clone, Serialize)]
 pub struct AddonView {
     id: String,
+    version: String,
     title: String,
     slot: Option<String>,
     url: String,
@@ -34,34 +40,250 @@ pub struct AddonView {
     actions: Vec<stillpost_addon::ActionEntry>,
 }
 
+/// What a package asks for, shown before it is installed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddonSummary {
+    id: String,
+    version: String,
+    title: String,
+    provides: Vec<String>,
+    permissions: Vec<&'static str>,
+    network: Vec<String>,
+    actions: Vec<String>,
+    /// Whether it sets up accounts, which then reach their servers through it.
+    signs_in: bool,
+    /// The installed version this package would replace.
+    installed: Option<String>,
+    /// What it asks for beyond the installed version; all of it for a new add-on.
+    new_permissions: Vec<&'static str>,
+    new_network: Vec<String>,
+}
+
+/// An add-on in the settings' list.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledAddon {
+    id: String,
+    version: String,
+    title: String,
+    built_in: bool,
+}
+
+struct Entry {
+    manifest: Manifest,
+    /// An installed package's files; built-in add-ons are served from the embedded ones.
+    files: Option<Arc<BTreeMap<String, Vec<u8>>>>,
+}
+
+/// IDs under this prefix belong to the add-ons that come with Stillpost.
+const RESERVED: &str = "stillpost.";
+
 pub struct Addons {
-    manifests: Vec<Manifest>,
+    entries: RwLock<Vec<Entry>>,
+    /// Where installed packages are kept, one `<id>.zip` each.
+    dir: Option<PathBuf>,
+}
+
+fn invalid_package(detail: impl std::fmt::Display) -> ErrorInfo {
+    let detail = detail.to_string();
+    ErrorInfo::new(
+        "invalid-package",
+        format!("this is not a Stillpost add-on package: {detail}"),
+        &[("detail", &detail)],
+    )
+}
+
+fn file_error(detail: impl std::fmt::Display) -> ErrorInfo {
+    let detail = detail.to_string();
+    ErrorInfo::new(
+        "addon-files",
+        format!("the add-on's files could not be changed: {detail}"),
+        &[("detail", &detail)],
+    )
+}
+
+fn title(m: &Manifest) -> String {
+    m.contributes
+        .rail
+        .as_ref()
+        .map_or_else(|| m.id.as_str().to_owned(), |rail| rail.title.clone())
 }
 
 impl Addons {
     pub fn built_in() -> Result<Self, stillpost_addon::Error> {
-        let manifests = embedded::FILES
+        let entries = embedded::FILES
             .iter()
             .filter(|(path, _)| path.ends_with("/addon.toml"))
-            .map(|(_, bytes)| Manifest::parse(&String::from_utf8_lossy(bytes)))
+            .map(|(_, bytes)| {
+                Manifest::parse(&String::from_utf8_lossy(bytes)).map(|manifest| Entry {
+                    manifest,
+                    files: None,
+                })
+            })
             .collect::<Result<_, _>>()?;
-        Ok(Self { manifests })
+        Ok(Self {
+            entries: RwLock::new(entries),
+            dir: None,
+        })
     }
 
-    pub fn manifest(&self, id: &str) -> Option<&Manifest> {
-        self.manifests.iter().find(|m| m.id.as_str() == id)
+    /// Adds the packages kept in `dir` and returns them, so their providers can be loaded.
+    /// A package that no longer reads is skipped, with a message.
+    pub fn with_installed(mut self, dir: &Path) -> (Self, Vec<Package>) {
+        let mut packages = Vec::new();
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        for path in files
+            .map(|f| f.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "zip"))
+        {
+            match std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| Package::read(&bytes).map_err(|e| e.to_string()))
+            {
+                Ok(package) => packages.push(package),
+                Err(e) => eprintln!("skipping the add-on package {}: {e}", path.display()),
+            }
+        }
+        let entries = self
+            .entries
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        entries.extend(packages.iter().map(|p| Entry {
+            manifest: p.manifest.clone(),
+            files: Some(Arc::new(p.files.clone())),
+        }));
+        self.dir = Some(dir.to_owned());
+        (self, packages)
+    }
+
+    fn entries(&self) -> std::sync::RwLockReadGuard<'_, Vec<Entry>> {
+        self.entries.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn manifest(&self, id: &str) -> Option<Manifest> {
+        self.entries()
+            .iter()
+            .find(|e| e.manifest.id.as_str() == id)
+            .map(|e| e.manifest.clone())
+    }
+
+    /// Reads a package and says what it asks for, compared with the installed version.
+    pub fn inspect(&self, bytes: &[u8]) -> Result<(Package, AddonSummary), ErrorInfo> {
+        let package = Package::read(bytes).map_err(invalid_package)?;
+        let m = &package.manifest;
+        if m.id.as_str().starts_with(RESERVED) {
+            return Err(invalid_package(format!(
+                "IDs starting with {RESERVED} are kept for the add-ons that come with Stillpost"
+            )));
+        }
+        let installed = self.manifest(m.id.as_str());
+        let permissions: Vec<_> = m.permissions.iter().map(|p| p.as_str()).collect();
+        let network: Vec<_> = m.network.iter().map(|h| h.as_str().to_owned()).collect();
+        let summary = AddonSummary {
+            id: m.id.as_str().to_owned(),
+            version: m.version.to_string(),
+            title: title(m),
+            provides: m.provides.iter().map(|c| c.as_str().to_owned()).collect(),
+            actions: m
+                .contributes
+                .actions
+                .iter()
+                .map(|a| a.title.clone())
+                .collect(),
+            signs_in: m.contributes.account.is_some(),
+            installed: installed.as_ref().map(|i| i.version.to_string()),
+            new_permissions: permissions
+                .iter()
+                .copied()
+                .filter(|p| {
+                    !installed
+                        .as_ref()
+                        .is_some_and(|i| i.permissions.iter().any(|q| q.as_str() == *p))
+                })
+                .collect(),
+            new_network: network
+                .iter()
+                .filter(|h| {
+                    !installed
+                        .as_ref()
+                        .is_some_and(|i| i.network.iter().any(|g| g.as_str() == *h))
+                })
+                .cloned()
+                .collect(),
+            permissions,
+            network,
+        };
+        Ok((package, summary))
+    }
+
+    /// Keeps the package and serves its view, replacing an installed version.
+    pub fn install(&self, package: &Package, bytes: &[u8]) -> Result<(), ErrorInfo> {
+        let dir = self
+            .dir
+            .as_ref()
+            .ok_or_else(|| file_error("no add-on folder"))?;
+        let id = package.manifest.id.as_str();
+        std::fs::create_dir_all(dir).map_err(file_error)?;
+        let file = dir.join(format!("{id}.zip"));
+        let partial = dir.join(format!("{id}.zip.partial"));
+        std::fs::write(&partial, bytes).map_err(file_error)?;
+        std::fs::rename(&partial, &file).map_err(file_error)?;
+        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
+        entries.retain(|e| e.manifest.id.as_str() != id);
+        entries.push(Entry {
+            manifest: package.manifest.clone(),
+            files: Some(Arc::new(package.files.clone())),
+        });
+        Ok(())
+    }
+
+    /// Whether `id` comes with Stillpost.
+    pub fn is_built_in(id: &str) -> bool {
+        id.starts_with(RESERVED)
+    }
+
+    /// Deletes an installed package; the core forgets its provider, database and settings.
+    pub fn uninstall(&self, id: &str) -> Result<(), ErrorInfo> {
+        if let Some(dir) = &self.dir {
+            match std::fs::remove_file(dir.join(format!("{id}.zip"))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(file_error(e)),
+                _ => {}
+            }
+        }
+        self.entries
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|e| e.manifest.id.as_str() != id || e.files.is_none());
+        Ok(())
+    }
+
+    /// Every add-on with a view, and every installed one.
+    pub fn installed(&self) -> Vec<InstalledAddon> {
+        self.entries()
+            .iter()
+            .map(|e| InstalledAddon {
+                id: e.manifest.id.as_str().to_owned(),
+                version: e.manifest.version.to_string(),
+                title: title(&e.manifest),
+                built_in: e.files.is_none(),
+            })
+            .collect()
     }
 
     pub fn views(&self) -> Vec<AddonView> {
-        self.manifests
+        self.entries()
             .iter()
+            .map(|e| &e.manifest)
+            .filter(|m| {
+                m.provides
+                    .iter()
+                    .any(|c| c.as_str().ends_with(".view") || c.as_str() == "theme")
+            })
             .map(|m| AddonView {
                 id: m.id.as_str().to_owned(),
-                title: m
-                    .contributes
-                    .rail
-                    .as_ref()
-                    .map_or_else(|| m.id.as_str().to_owned(), |rail| rail.title.clone()),
+                version: m.version.to_string(),
+                title: title(m),
                 slot: m
                     .provides
                     .iter()
@@ -76,17 +298,31 @@ impl Addons {
     }
 }
 
-/// Serves `/<add-on id>/<file>` from the embedded add-ons. HTML gets a CSP that
-/// allows only the add-on's own files, no network, and embedding only by the shell.
-pub fn serve(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+/// Serves `/<add-on id>/<file>` from the embedded add-ons and the installed packages. HTML
+/// gets a CSP that allows only the add-on's own files, no network, and embedding only by
+/// the shell.
+pub fn serve(addons: &Addons, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = request.uri().path().trim_start_matches('/');
-    let Some((_, bytes)) = embedded::FILES.iter().find(|(served, _)| *served == path) else {
+    let (addon, file) = path.split_once('/').unwrap_or((path, ""));
+    let embedded = embedded::FILES
+        .iter()
+        .find(|(served, _)| *served == path)
+        .map(|(_, bytes)| Cow::Borrowed(*bytes));
+    let installed = || {
+        let entries = addons.entries();
+        let files = entries
+            .iter()
+            .find(|e| e.manifest.id.as_str() == addon)?
+            .files
+            .as_ref()?;
+        files.get(file).map(|bytes| Cow::Owned(bytes.clone()))
+    };
+    let Some(bytes) = embedded.or_else(installed) else {
         return Response::builder()
             .status(StatusCode::NOT_FOUND)
             .body(Cow::Borrowed(&[][..]))
             .expect("a static response");
     };
-    let addon = path.split('/').next().unwrap_or_default();
     let mut response = Response::builder()
         .header(header::CONTENT_TYPE, media_type(path))
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
@@ -95,9 +331,7 @@ pub fn serve(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     if path.ends_with(".html") {
         response = response.header(header::CONTENT_SECURITY_POLICY, csp(addon));
     }
-    response
-        .body(Cow::Borrowed(*bytes))
-        .expect("a static response")
+    response.body(bytes).expect("a static response")
 }
 
 fn csp(addon: &str) -> String {
@@ -129,6 +363,7 @@ mod tests {
 
     fn get(path: &str) -> Response<Cow<'static, [u8]>> {
         serve(
+            &Addons::built_in().unwrap(),
             Request::builder()
                 .uri(format!("{ORIGIN}{path}"))
                 .body(Vec::new())
@@ -176,6 +411,76 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    }
+
+    fn package(version: &str, permissions: &str) -> Vec<u8> {
+        package_of("org.example.notes", version, permissions)
+    }
+
+    fn package_of(id: &str, version: &str, permissions: &str) -> Vec<u8> {
+        use std::io::Write;
+        let manifest = format!(
+            "id = \"{id}\"\nversion = \"{version}\"\nprovides = [\"notes.view\"]\n\
+             permissions = {permissions}\nlanguages = [\"en\"]\n"
+        );
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, content) in [
+            ("addon.toml", manifest.as_bytes()),
+            ("index.html", b"<p>notes"),
+        ] {
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn installs_serves_updates_and_uninstalls_a_view_package() {
+        let dir = std::env::temp_dir().join(format!("stillpost-packages-{}", std::process::id()));
+        let (addons, loaded) = Addons::built_in().unwrap().with_installed(&dir);
+        let first = package("1.0.0", r#"["mail:read"]"#);
+        let page = |addons: &Addons| {
+            let request = Request::builder()
+                .uri(format!("{ORIGIN}/org.example.notes/index.html"))
+                .body(Vec::new())
+                .unwrap();
+            serve(addons, request).status()
+        };
+
+        let (package_1, summary) = addons.inspect(&first).unwrap();
+        addons.install(&package_1, &first).unwrap();
+        let (_, update) = addons
+            .inspect(&package("1.1.0", r#"["mail:read", "mail:send"]"#))
+            .unwrap();
+        let (reloaded, again) = Addons::built_in().unwrap().with_installed(&dir);
+
+        assert!(loaded.is_empty());
+        assert_eq!(summary.new_permissions, ["mail:read"]);
+        assert_eq!(update.installed.as_deref(), Some("1.0.0"));
+        assert_eq!(update.new_permissions, ["mail:send"]);
+        assert_eq!(page(&addons), StatusCode::OK);
+        assert!(addons.views().iter().any(|v| v.id == "org.example.notes"));
+        assert_eq!(again.len(), 1);
+        assert_eq!(page(&reloaded), StatusCode::OK);
+
+        addons.uninstall("org.example.notes").unwrap();
+
+        assert_eq!(page(&addons), StatusCode::NOT_FOUND);
+        assert!(!dir.join("org.example.notes.zip").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_built_in_ids_to_itself() {
+        let refused =
+            Addons::built_in()
+                .unwrap()
+                .inspect(&package_of("stillpost.notes", "1.0.0", "[]"));
+
+        assert!(matches!(refused, Err(e) if e.code == "invalid-package"));
+        assert!(Addons::is_built_in("stillpost.mail-classic"));
     }
 
     #[test]

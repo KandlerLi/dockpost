@@ -88,6 +88,33 @@ export function onSyncEvents(listener: (event: SyncEvent) => void): () => void {
 
 export const listAddonViews = () => invoke<AddonView[]>("list_addon_views");
 
+/** What a package asks for, compared with the installed version. */
+export interface AddonSummary {
+  id: string;
+  version: string;
+  title: string;
+  provides: string[];
+  permissions: string[];
+  network: string[];
+  actions: string[];
+  signsIn: boolean;
+  installed: string | null;
+  newPermissions: string[];
+  newNetwork: string[];
+}
+
+export interface InstalledAddon {
+  id: string;
+  version: string;
+  title: string;
+  builtIn: boolean;
+}
+
+export const listAddons = () => invoke<InstalledAddon[]>("list_addons");
+export const inspectAddon = (bytes: Uint8Array) => invoke<AddonSummary>("inspect_addon", bytes);
+export const installAddon = (bytes: Uint8Array) => invoke<void>("install_addon", bytes);
+export const uninstallAddon = (id: string) => invoke<void>("uninstall_addon", { id });
+
 export const addonCall: CoreCall = (addon, method, params) =>
   invoke("addon_call", { addon, method, params: params ?? null });
 

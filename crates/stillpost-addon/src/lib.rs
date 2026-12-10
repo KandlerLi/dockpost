@@ -4,6 +4,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+mod package;
+pub use package::{COMPONENT, MAX_PACKAGE, Package, PackageError};
+
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 

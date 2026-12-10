@@ -29,7 +29,7 @@ pub struct AccountProvider {
 impl<T: Transport> Core<T> {
     /// The providers to pick from when discovery finds nothing.
     pub fn account_providers(&self) -> Vec<AccountProvider> {
-        self.providers
+        self.providers()
             .iter()
             .filter_map(|p| {
                 let entry = p.account.as_ref()?;
@@ -49,8 +49,8 @@ impl<T: Transport> Core<T> {
         if !known.is_empty() {
             return Ok(known);
         }
-        let jmap: Vec<_> = self
-            .providers
+        let providers = self.providers();
+        let jmap: Vec<_> = providers
             .iter()
             .filter_map(|p| Some((p, p.account.as_ref()?)))
             .filter(|(_, entry)| entry.discovery.contains(&Discovery::Jmap))
@@ -97,7 +97,7 @@ impl<T: Transport> Core<T> {
         let Some((_, domain)) = address.trim().rsplit_once('@') else {
             return Vec::new();
         };
-        self.providers
+        self.providers()
             .iter()
             .filter_map(|p| Some((p, p.account.as_ref()?)))
             .filter(|(_, entry)| entry.discovery.contains(&Discovery::Domains))

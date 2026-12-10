@@ -17,6 +17,8 @@ export const shell = $state({
   paletteOpen: false,
   sheet: null as "accounts" | "settings" | null,
   notice: null as string | null,
+  /** Counts installs and uninstalls, so the views are listed again. */
+  addonsChanged: 0,
 });
 
 export function registerCommand(command: Command): void {

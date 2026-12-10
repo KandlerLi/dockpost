@@ -339,6 +339,18 @@ account's next sync starts a fresh instance.
 
 ### Distribution
 
+Today an add-on is installed from a package file (a zip archive with
+`addon.toml`, a view's files and a provider's `component.wasm`).
+`stillpost-addon` reads it before anything is stored: at most 32 MiB, 64 MiB
+unpacked (counted while reading, not taken from the archive), 1000 files, no
+absolute or `..` paths, no links, and the files the manifest's contracts need.
+The app keeps the archive as `addons/packages/<id>.zip` in its data directory
+and reads it again at every start, so nothing unpacked lies on disk; a view's
+files are served from memory. A provider's component is compiled on install and
+joins the built-in providers without a restart. Uninstalling removes the
+archive, the add-on's settings and its database (`addons/<id>.db`); a provider
+that accounts still use is refused. Planned:
+
 - A registry as a Git repository: a JSON index updated by pull request; the
   app installs from it.
 - Add-ons are signed. The app shows requested permissions before install.

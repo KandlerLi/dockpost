@@ -3,6 +3,7 @@ import type { ErrorInfo, Request, ShellMessage } from "@stillpost/sdk/protocol";
 /** An add-on view the core offers: where to load it and what it may do. */
 export interface AddonView {
   id: string;
+  version: string;
   title: string;
   slot: string | null;
   url: string;
@@ -141,3 +142,7 @@ export function tokens(style: CSSStyleDeclaration): ShellMessage {
   const scheme = style.getPropertyValue("color-scheme").trim() === "dark" ? "dark" : "light";
   return { kind: "tokens", tokens: values, scheme };
 }
+
+/** Whether installing needs the user's consent: a new add-on, or an update that asks for more. */
+export const needsConsent = (summary: { installed: string | null; newPermissions: string[]; newNetwork: string[] }) =>
+  summary.installed === null || summary.newPermissions.length > 0 || summary.newNetwork.length > 0;

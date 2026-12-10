@@ -1,7 +1,7 @@
 import { client } from "@stillpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
+import { type AddonView, checkedInvocation, needsConsent, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
 
 /** A core that grants mail.accounts to org.example.reader only. */
 const core: CoreCall = async (addon, method) => {
@@ -77,6 +77,7 @@ describe("view commands", () => {
 describe("actions between views", () => {
   const view = (id: string, actions: AddonView["actions"]): AddonView => ({
     id,
+    version: "1.0.0",
     title: id,
     slot: "tasks.view",
     url: "",
@@ -104,5 +105,15 @@ describe("actions between views", () => {
     expect(() =>
       checkedInvocation(views, { addon: "stillpost.tasks", id: "create-task", data: { ...email, preview: "x".repeat(70_000) } }),
     ).toThrow("at most");
+  });
+});
+
+describe("installing a package", () => {
+  it("asks for a new add-on and for an update that asks for more, not for a plain update", () => {
+    const none = { newPermissions: [], newNetwork: [] };
+    expect(needsConsent({ installed: null, ...none })).toBe(true);
+    expect(needsConsent({ installed: "1.0.0", ...none })).toBe(false);
+    expect(needsConsent({ installed: "1.0.0", newPermissions: ["mail:send"], newNetwork: [] })).toBe(true);
+    expect(needsConsent({ installed: "1.0.0", newPermissions: [], newNetwork: ["api.example.com"] })).toBe(true);
   });
 });
