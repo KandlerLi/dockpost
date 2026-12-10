@@ -320,6 +320,68 @@ fn uninstall_addon(
     addons.uninstall(&id)
 }
 
+/// The registry's index, served from `registry/` in the repository until the registry
+/// moves out with the project going public; `STILLPOST_REGISTRY` points elsewhere.
+const REGISTRY: &str =
+    "https://raw.githubusercontent.com/KandlerLi/stillpost/main/registry/index.json";
+
+/// The index last read, which packages downloaded from the registry are checked against.
+#[derive(Default)]
+struct Registry(Mutex<Option<stillpost_addon::Index>>);
+
+fn registry_error(detail: impl std::fmt::Display) -> ErrorInfo {
+    let detail = detail.to_string();
+    ErrorInfo::new(
+        "registry",
+        format!("the add-on registry failed: {detail}"),
+        &[("detail", &detail)],
+    )
+}
+
+/// Reads the registry's index, and remembers the keys it revokes.
+#[tauri::command]
+async fn registry_index(
+    registry: State<'_, Registry>,
+    addons: State<'_, addons::Addons>,
+) -> Result<stillpost_addon::Index, ErrorInfo> {
+    let url = std::env::var("STILLPOST_REGISTRY").unwrap_or_else(|_| REGISTRY.to_owned());
+    let bytes = stillpost_core::download(&url, 4 << 20)
+        .await
+        .map_err(registry_error)?;
+    let index =
+        stillpost_addon::Index::parse(&String::from_utf8_lossy(&bytes)).map_err(registry_error)?;
+    addons.set_revoked(index.revoked_keys.clone())?;
+    *registry.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(index.clone());
+    Ok(index)
+}
+
+/// Downloads a listed package and checks it against the index; the shell then shows and
+/// installs it like a package file.
+#[tauri::command]
+async fn registry_download(
+    registry: State<'_, Registry>,
+    id: String,
+    version: String,
+) -> Result<tauri::ipc::Response, ErrorInfo> {
+    let index = registry
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let index = index.ok_or_else(|| registry_error("the index was not read yet"))?;
+    let release = index
+        .listing(&id)
+        .and_then(|l| l.versions.iter().find(|r| r.version.to_string() == version))
+        .ok_or_else(|| registry_error(format!("{id} {version} is not listed")))?;
+    let bytes = stillpost_core::download(&release.url, stillpost_addon::MAX_PACKAGE)
+        .await
+        .map_err(registry_error)?;
+    index
+        .check(&id, &release.version, &bytes)
+        .map_err(registry_error)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// A measurement from a build made with `VITE_MEASURE=1`; see docs/decisions/0006.
 #[tauri::command]
 fn measure_log(line: String) {
@@ -398,6 +460,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(Watchers::default());
     app.manage(messages::Links::default());
     app.manage(addons);
+    app.manage(Registry::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -432,6 +495,8 @@ fn main() {
             install_addon,
             uninstall_addon,
             list_addons,
+            registry_index,
+            registry_download,
             measure_log,
             link_events,
             open_link

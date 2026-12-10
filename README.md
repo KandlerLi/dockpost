@@ -26,7 +26,8 @@ The design, add-on model, security model and roadmap are in
 | `ui/` | The shell UI (Svelte, TypeScript, Vite): rail, command palette, design tokens |
 | `crates/stillpost-app` | The desktop app (Tauri 2): window, CSP, capabilities, core commands |
 | `crates/stillpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions; reading and verifying add-on packages |
-| `crates/stillpost-package` | `stillpost-package`, the command authors pack and sign their add-ons with |
+| `crates/stillpost-package` | `stillpost-package`, the command authors pack and sign their add-ons with, and that checks the registry's index |
+| `registry/` | The add-on registry's index, changed by pull request and checked by CI |
 | `crates/stillpost-model` | The provider-neutral mail model: accounts, mailboxes, threads, emails, attachments |
 | `crates/stillpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
 | `crates/stillpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
@@ -92,6 +93,10 @@ stillpost-package pack dist --key ~/.config/stillpost/author.key
 other file, and checks the result as Stillpost will. Keep the secret key: updates
 must be signed with the same one. Without `--key` and without a `key` in the
 manifest, the package is unsigned.
+
+Settings installs a package from a file, or from the add-on registry under
+*Available add-ons*. [`registry/`](registry) holds the registry's index and how
+to list an add-on there.
 
 [`examples/today`](examples/today) is such an add-on, depending only on
 `@stillpost/sdk` and `@stillpost/components`; `scripts/build-example.sh` builds

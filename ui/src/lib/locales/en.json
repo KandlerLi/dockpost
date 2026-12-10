@@ -113,5 +113,14 @@
   "error.built-in-addon": "This add-on comes with Stillpost and cannot be replaced or removed",
   "addons.unsigned": "Not signed: nobody can tell who made this package or whether it was changed. Install it only if you trust where it came from.",
   "addons.keyChanged": "Signed by a different author key ({key}) than the installed version. Install it only if you know why the key changed.",
-  "addons.signed": "Signed by the author's key {key}"
+  "addons.signed": "Signed by the author's key {key}",
+  "addons.revoked": "Its author's key was revoked: someone else may have signed it. Remove it unless you know it is safe.",
+  "registry.title": "Available add-ons",
+  "registry.loading": "Looking up the add-on registry…",
+  "registry.empty": "No add-ons are listed yet.",
+  "registry.verified": "Verified",
+  "registry.verifiedHelp": "A Stillpost maintainer read this version's code",
+  "registry.update": "Update to {version}",
+  "registry.installed": "Installed",
+  "error.registry": "The add-on registry failed ({detail})"
 }

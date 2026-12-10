@@ -69,9 +69,6 @@ pub struct AddonSummary {
     key_changed: bool,
 }
 
-/// Keys whose packages are refused; the registry fills this list later (#41).
-const REVOKED_KEYS: &[&str] = &[];
-
 /// An add-on in the settings' list.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +77,8 @@ pub struct InstalledAddon {
     version: String,
     title: String,
     built_in: bool,
+    /// Its author's key was revoked in the registry since it was installed.
+    revoked: bool,
 }
 
 struct Entry {
@@ -95,7 +94,11 @@ pub struct Addons {
     entries: RwLock<Vec<Entry>>,
     /// Where installed packages are kept, one `<id>.zip` each.
     dir: Option<PathBuf>,
+    /// Author keys the registry revoked, as last seen, kept in `<dir>/revoked-keys.json`.
+    revoked: RwLock<Vec<String>>,
 }
+
+const REVOKED_FILE: &str = "revoked-keys.json";
 
 fn invalid_package(detail: impl std::fmt::Display) -> ErrorInfo {
     let detail = detail.to_string();
@@ -137,6 +140,7 @@ impl Addons {
         Ok(Self {
             entries: RwLock::new(entries),
             dir: None,
+            revoked: RwLock::default(),
         })
     }
 
@@ -166,6 +170,12 @@ impl Addons {
             files: Some(Arc::new(p.files.clone())),
         }));
         self.dir = Some(dir.to_owned());
+        let revoked = std::fs::read(dir.join(REVOKED_FILE)).unwrap_or_default();
+        *self
+            .revoked
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) =
+            serde_json::from_slice(&revoked).unwrap_or_default();
         (self, packages)
     }
 
@@ -189,7 +199,7 @@ impl Addons {
                 "IDs starting with {RESERVED} are kept for the add-ons that come with Stillpost"
             )));
         }
-        if m.key.as_deref().is_some_and(|k| REVOKED_KEYS.contains(&k)) {
+        if m.key.as_ref().is_some_and(|k| self.is_revoked(k)) {
             return Err(invalid_package("its author's key was revoked"));
         }
         let installed = self.manifest(m.id.as_str());
@@ -259,6 +269,25 @@ impl Addons {
         Ok(())
     }
 
+    fn is_revoked(&self, key: &str) -> bool {
+        self.revoked
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|k| k == key)
+    }
+
+    /// Remembers the registry's revoked keys, so they are refused offline too.
+    pub fn set_revoked(&self, keys: Vec<String>) -> Result<(), ErrorInfo> {
+        if let Some(dir) = &self.dir {
+            std::fs::create_dir_all(dir).map_err(file_error)?;
+            let json = serde_json::to_vec(&keys).map_err(file_error)?;
+            std::fs::write(dir.join(REVOKED_FILE), json).map_err(file_error)?;
+        }
+        *self.revoked.write().unwrap_or_else(PoisonError::into_inner) = keys;
+        Ok(())
+    }
+
     /// Whether `id` comes with Stillpost.
     pub fn is_built_in(id: &str) -> bool {
         id.starts_with(RESERVED)
@@ -288,6 +317,7 @@ impl Addons {
                 version: e.manifest.version.to_string(),
                 title: title(&e.manifest),
                 built_in: e.files.is_none(),
+                revoked: e.manifest.key.as_ref().is_some_and(|k| self.is_revoked(k)),
             })
             .collect()
     }

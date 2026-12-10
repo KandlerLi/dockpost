@@ -114,12 +114,30 @@ export interface InstalledAddon {
   version: string;
   title: string;
   builtIn: boolean;
+  /** Its author's key was revoked in the registry. */
+  revoked: boolean;
+}
+
+/** The add-on registry's index; see docs/decisions/0007. */
+export interface RegistryIndex {
+  addons: {
+    id: string;
+    name: string;
+    description: string;
+    key: string;
+    source: string;
+    versions: { version: string; permissions: string[]; network: string[]; verified: boolean }[];
+  }[];
 }
 
 export const listAddons = () => invoke<InstalledAddon[]>("list_addons");
 export const inspectAddon = (bytes: Uint8Array) => invoke<AddonSummary>("inspect_addon", bytes);
 export const installAddon = (bytes: Uint8Array) => invoke<void>("install_addon", bytes);
 export const uninstallAddon = (id: string) => invoke<void>("uninstall_addon", { id });
+export const registryIndex = () => invoke<RegistryIndex>("registry_index");
+/** A listed package, already checked against the index. */
+export const registryDownload = (id: string, version: string) =>
+  invoke<ArrayBuffer>("registry_download", { id, version }).then((bytes) => new Uint8Array(bytes));
 
 export const addonCall: CoreCall = (addon, method, params) =>
   invoke("addon_call", { addon, method, params: params ?? null });

@@ -48,6 +48,14 @@ export function offeredActions(views: AddonView[], kind: unknown, language: stri
     );
 }
 
+/** Whether semver `a` is newer than `b`; pre-releases count as their release. */
+export function isNewer(a: string, b: string): boolean {
+  const parts = (v: string) => (v.split(/[-+]/)[0] ?? "").split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
 /** The most data one invocation carries, as JSON. */
 const MAX_ACTION_DATA = 64 * 1024;
 

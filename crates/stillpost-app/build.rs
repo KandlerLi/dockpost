@@ -22,6 +22,8 @@ fn main() {
         "link_events",
         "open_link",
         "list_addons",
+        "registry_index",
+        "registry_download",
         "inspect_addon",
         "install_addon",
         "uninstall_addon",

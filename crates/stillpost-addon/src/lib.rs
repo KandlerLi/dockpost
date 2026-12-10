@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 mod package;
+mod registry;
 pub use package::{COMPONENT, MAX_PACKAGE, Package, PackageError, SIGNATURE, signed_content};
+pub use registry::{Index, Listing, RegistryError, Release, hex};
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -173,7 +175,7 @@ fn is_label(label: &str, max_len: usize) -> bool {
 }
 
 /// Reverse-DNS add-on id, such as `org.example.inbox-zero`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub struct AddonId(String);
 
@@ -248,7 +250,7 @@ impl TryFrom<String> for Requirement {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum Permission {
     #[serde(rename = "mail:read")]
     MailRead,
@@ -291,7 +293,7 @@ impl Permission {
 }
 
 /// A host the add-on may reach through the core: a plain hostname, no scheme, port or wildcard.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub struct Host(String);
 

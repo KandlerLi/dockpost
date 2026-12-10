@@ -1,0 +1,40 @@
+name: Registry
+
+on:
+  pull_request:
+    paths: [registry/**]
+  push:
+    branches: [main]
+    paths: [registry/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the add-on index
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Cache cargo builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Key changes and rewritten versions fail here; a maintainer checks them by hand.
+      - name: Check every listed package against its entry
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git show "$BASE:registry/index.json" > "$RUNNER_TEMP/previous.json" 2>/dev/null; then
+            cargo run --locked -q -p stillpost-package -- check-index registry/index.json --previous "$RUNNER_TEMP/previous.json"
+          else
+            cargo run --locked -q -p stillpost-package -- check-index registry/index.json
+          fi

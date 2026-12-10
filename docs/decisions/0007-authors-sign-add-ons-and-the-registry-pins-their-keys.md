@@ -57,6 +57,11 @@ packages signed with it and warns about installed add-ons that carry it.
 Release signing is separate: operating-system code signing (#35) and the
 updater's key (#36) sign Stillpost itself, not add-ons.
 
+Until Stillpost goes public, the registry is the folder `registry/` in
+Stillpost's own repository (decided 2026-12-10): a private repository of its own
+would be as unreadable to the app, and a folder needs no extra setup. It moves
+out when the project does.
+
 ## Consequences
 
 - Authors manage one small key each; signing is one command, documented with

@@ -1,7 +1,7 @@
 import { client } from "@stillpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { type AddonView, checkedInvocation, needsConsent, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
+import { type AddonView, checkedInvocation, isNewer, needsConsent, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
 
 /** A core that grants mail.accounts to org.example.reader only. */
 const core: CoreCall = async (addon, method) => {
@@ -106,6 +106,15 @@ describe("actions between views", () => {
     expect(() =>
       checkedInvocation(views, { addon: "stillpost.tasks", id: "create-task", data: { ...email, preview: "x".repeat(70_000) } }),
     ).toThrow("at most");
+  });
+});
+
+describe("registry versions", () => {
+  it("compares numerically, not as text", () => {
+    expect(isNewer("1.10.0", "1.9.0")).toBe(true);
+    expect(isNewer("1.9.0", "1.10.0")).toBe(false);
+    expect(isNewer("2.0.0", "2.0.0")).toBe(false);
+    expect(isNewer("2.0.0-beta.1", "1.9.9")).toBe(true);
   });
 });
 

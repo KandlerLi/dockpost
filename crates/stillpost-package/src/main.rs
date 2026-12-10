@@ -4,7 +4,12 @@
 //! ```text
 //! stillpost-package keygen <secret-key-file> [--unencrypted]
 //! stillpost-package pack <dir> [--key <secret-key-file>] [--out <package.zip>]
+//! stillpost-package release <package.zip> --url <where it is published>
+//! stillpost-package check-index <index.json> [--previous <index.json>]
 //! ```
+//!
+//! `release` prints a version's entry for the registry's index; `check-index` is what the
+//! registry's CI runs on every change.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
@@ -12,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKey, SecretKeyBox};
-use stillpost_addon::{Manifest, Package, SIGNATURE, signed_content};
+use stillpost_addon::{Index, Manifest, Package, Release, SIGNATURE, signed_content};
 use zip::write::SimpleFileOptions;
 
 type Result<T> = std::result::Result<T, String>;
@@ -45,9 +50,19 @@ fn main() -> ExitCode {
                 Ok(())
             })
         }
+        Some("release") if args.len() >= 2 => flag("--url")
+            .ok_or_else(|| "release needs --url".to_owned())
+            .and_then(|url| release(Path::new(&args[1]), url))
+            .map(|entry| println!("{entry}")),
+        Some("check-index") if args.len() >= 2 => check_index(
+            Path::new(&args[1]),
+            flag("--previous").as_deref().map(Path::new),
+        ),
         _ => Err(
             "usage:\n  stillpost-package keygen <secret-key-file> [--unencrypted]\n  \
-                  stillpost-package pack <dir> [--key <secret-key-file>] [--out <package.zip>]"
+                  stillpost-package pack <dir> [--key <secret-key-file>] [--out <package.zip>]\n  \
+                  stillpost-package release <package.zip> --url <url>\n  \
+                  stillpost-package check-index <index.json> [--previous <index.json>]"
                 .to_owned(),
         ),
     };
@@ -169,6 +184,68 @@ fn pack(dir: &Path, key: Option<&Path>) -> Result<(Manifest, Vec<u8>)> {
     Ok((package.manifest, bytes))
 }
 
+/// A version's entry for the index, from its package.
+fn release(file: &Path, url: String) -> Result<String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let package = Package::read(&bytes).map_err(|e| e.to_string())?;
+    if !package.signed {
+        return Err("the registry lists signed packages only".to_owned());
+    }
+    let m = package.manifest;
+    let entry = Release {
+        version: m.version,
+        url,
+        sha256: stillpost_addon::hex(&<sha2::Sha256 as sha2::Digest>::digest(&bytes)),
+        permissions: m.permissions,
+        network: m.network,
+        verified: false,
+    };
+    serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())
+}
+
+fn read_index(file: &Path) -> Result<Index> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    Index::parse(&text).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// Validates the index, downloads every listed package and checks it against its entry,
+/// and names what changed since `previous` that a maintainer must look at.
+fn check_index(file: &Path, previous: Option<&Path>) -> Result<()> {
+    let index = read_index(file)?;
+    let mut problems = match previous {
+        Some(previous) => index.changes_from(&read_index(previous)?),
+        None => Vec::new(),
+    };
+    for listing in &index.addons {
+        for release in &listing.versions {
+            let id = listing.id.as_str();
+            // ponytail: curl does the downloading, which keeps HTTP out of this crate.
+            let output = std::process::Command::new("curl")
+                .args(["-fsSL", "--max-filesize", "33554432", &release.url])
+                .output()
+                .map_err(|e| format!("cannot run curl: {e}"))?;
+            let checked = if output.status.success() {
+                index
+                    .check(id, &release.version, &output.stdout)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            } else {
+                Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+            };
+            match checked {
+                Ok(()) => println!("ok {id} {}", release.version),
+                Err(e) => problems.push(format!("{id} {}: {e}", release.version)),
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +282,20 @@ mod tests {
         assert!(
             keygen(&dir.join("author.key"), false).is_err(),
             "never overwrites a key"
+        );
+
+        let file = dir.join("notes.zip");
+        std::fs::write(&file, &bytes).unwrap();
+        let entry = release(&file, "https://example.com/notes-1.0.0.zip".into()).unwrap();
+        let index = format!(
+            r#"{{"addons": [{{"id": "org.example.notes", "name": "Notes", "description": "",
+               "key": "{key}", "source": "https://example.com", "versions": [{entry}]}}]}}"#
+        );
+        let index = Index::parse(&index).unwrap();
+        assert!(
+            index
+                .check("org.example.notes", &"1.0.0".parse().unwrap(), &bytes)
+                .is_ok()
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -28,7 +28,9 @@ use url::{Host, Url};
 
 pub use discovery::{AccountProvider, Service};
 pub use error_info::ErrorInfo;
-pub use http::{Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};
+pub use http::{
+    Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport, download,
+};
 pub use secrets::{Credentials, Secret, cache_key};
 pub use sync::SyncReport;
 

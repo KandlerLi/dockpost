@@ -19,6 +19,8 @@
     "allow-link-events",
     "allow-open-link",
     "allow-list-addons",
+    "allow-registry-index",
+    "allow-registry-download",
     "allow-inspect-addon",
     "allow-install-addon",
     "allow-uninstall-addon",

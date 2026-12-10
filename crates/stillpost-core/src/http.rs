@@ -155,3 +155,33 @@ impl Transport for ReqwestTransport {
         })
     }
 }
+
+/// Fetches a public file, such as the add-on registry's index or a package, with no
+/// credentials. Redirects are followed only to HTTPS; more than `limit` bytes is an error.
+pub async fn download(url: &str, limit: usize) -> Result<Vec<u8>, HttpError> {
+    let error = |e: reqwest::Error| HttpError(e.to_string());
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > 5 || attempt.url().scheme() != "https" {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
+        .timeout(Duration::from_secs(60))
+        .user_agent(concat!("Stillpost/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(error)?;
+    let mut response = client.get(url).send().await.map_err(error)?;
+    if !response.status().is_success() {
+        return Err(HttpError(format!("{url} answered {}", response.status())));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(error)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > limit {
+            return Err(HttpError(format!("{url} is larger than {limit} bytes")));
+        }
+    }
+    Ok(bytes)
+}

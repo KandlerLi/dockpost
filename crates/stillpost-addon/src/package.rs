@@ -167,7 +167,7 @@ impl Package {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
 
     use zip::write::SimpleFileOptions;
@@ -226,7 +226,11 @@ mod tests {
     }
 
     /// A view package signed by `signer`, with `key` in its manifest and `index` as its page.
-    fn signed(signer: &minisign::KeyPair, key: &minisign::KeyPair, index: &[u8]) -> Vec<u8> {
+    pub(crate) fn signed(
+        signer: &minisign::KeyPair,
+        key: &minisign::KeyPair,
+        index: &[u8],
+    ) -> Vec<u8> {
         let manifest = format!("key = \"{}\"\n{VIEW}", key.pk.to_base64());
         let files: BTreeMap<String, Vec<u8>> = [
             ("addon.toml", manifest.into_bytes()),
@@ -257,7 +261,7 @@ mod tests {
         zip(&entries)
     }
 
-    fn key() -> minisign::KeyPair {
+    pub(crate) fn key() -> minisign::KeyPair {
         minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
     }
 

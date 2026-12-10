@@ -22,11 +22,15 @@ pack() {
 keygen() {
   pack keygen "$fixtures/$1.key" --unencrypted | sed -n 's/^key = //p'
 }
-variant() { # variant <name> <version> [<key name>]
+variant() { # variant <name> <version> [<key name> [<extra manifest line>]]
   dir="$fixtures/$1"
   cp -R e2e/fixtures/notes "$dir"
   sed -i "s/^version .*/version     = \"$2\"/" "$dir/addon.toml"
-  if [ $# -eq 3 ]; then
+  if [ $# -eq 4 ]; then
+    { echo "$4"; cat "$dir/addon.toml"; } > "$dir/addon.toml.new"
+    mv "$dir/addon.toml.new" "$dir/addon.toml"
+  fi
+  if [ $# -ge 3 ]; then
     key=$(cat "$fixtures/$3.pub")
     { echo "key         = $key"; cat "$dir/addon.toml"; } > "$dir/addon.toml.new"
     mv "$dir/addon.toml.new" "$dir/addon.toml"
@@ -40,6 +44,11 @@ keygen other > "$fixtures/other.pub"
 variant signed 1.0.0 author
 variant other-key 1.0.1 other
 variant unsigned 1.0.2
+variant update 1.1.0 author 'network     = ["api.example.com"]'
+# The registry's entries; the tests serve them under their own URL.
+for name in signed update; do
+  pack release "$fixtures/$name.zip" --url "http://127.0.0.1/$name.zip" > "$fixtures/$name.release.json"
+done
 mkdir "$fixtures/tampered"
 (cd "$fixtures/tampered" && unzip -q ../signed.zip && sed -i 's/Notes<\/h1>/Changed<\/h1>/' index.html && zip -qr ../tampered.zip .)
 

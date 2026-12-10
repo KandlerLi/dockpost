@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { needsConsent } from "./addons";
+  import { isNewer, needsConsent } from "./addons";
   import {
     type AddonSummary,
     errorMessage,
@@ -7,6 +7,9 @@
     type InstalledAddon,
     installAddon,
     listAddons,
+    registryDownload,
+    registryIndex,
+    type RegistryIndex,
     uninstallAddon,
   } from "./core";
   import { CATALOGS, chooseLanguage, language, languageName, systemLanguage, t } from "./i18n.svelte";
@@ -17,6 +20,8 @@
   let pending: { bytes: Uint8Array; summary: AddonSummary } | null = $state(null);
   let error: string | null = $state(null);
   let busy = $state(false);
+  let registry: RegistryIndex | null = $state(null);
+  let registryError: string | null = $state(null);
   /** The add-on whose Remove was pressed once; a second press removes it. */
   let removing: string | null = $state(null);
 
@@ -24,6 +29,9 @@
     if (shell.sheet === "settings" && dialog && !dialog.open) {
       dialog.showModal();
       void refresh();
+      registryIndex()
+        .then((index) => ((registry = index), (registryError = null)))
+        .catch((e) => (registryError = errorMessage(e)));
     }
   });
 
@@ -34,17 +42,28 @@
   async function picked(event: Event & { currentTarget: HTMLInputElement }) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file) return;
+    if (file) await offer(() => file.arrayBuffer().then((b) => new Uint8Array(b)));
+  }
+
+  /** Shows what a package asks for, or installs it at once when it asks nothing new. */
+  async function offer(read: () => Promise<Uint8Array>) {
     error = null;
+    busy = true;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const bytes = await read();
       const summary = await inspectAddon(bytes);
       if (needsConsent(summary)) pending = { bytes, summary };
       else await install(bytes, summary);
     } catch (e) {
       error = errorMessage(e);
+    } finally {
+      busy = false;
     }
   }
+
+  const installedVersion = (id: string) => addons.find((a) => a.id === id)?.version;
+  const latest = (listing: RegistryIndex["addons"][number]) =>
+    listing.versions.reduce((a, b) => (isNewer(b.version, a.version) ? b : a));
 
   async function install(bytes: Uint8Array, summary: AddonSummary) {
     busy = true;
@@ -138,7 +157,10 @@
   <ul class="addons">
     {#each addons as addon (addon.id)}
       <li>
-        <span class="name">{addon.title} <span class="muted">{addon.version}</span></span>
+        <span class="name">
+          {addon.title} <span class="muted">{addon.version}</span>
+          {#if addon.revoked}<span class="warning" role="alert">{t("addons.revoked")}</span>{/if}
+        </span>
         {#if addon.builtIn}
           <span class="muted">{t("addons.builtIn")}</span>
         {:else}
@@ -153,6 +175,40 @@
     <input type="file" accept=".zip,application/zip" onchange={picked} />
     <span class="ghost">{t("addons.fromFile")}</span>
   </label>
+
+  <h3>{t("registry.title")}</h3>
+  {#if registryError}
+    <p class="muted">{registryError}</p>
+  {:else if !registry}
+    <p class="muted">{t("registry.loading")}</p>
+  {:else}
+    <ul class="addons registry">
+      {#each registry.addons.filter((l) => l.versions.length) as listing (listing.id)}
+        {@const release = latest(listing)}
+        {@const installed = installedVersion(listing.id)}
+        <li>
+          <span class="name">
+            {listing.name} <span class="muted">{release.version}</span>
+            {#if release.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
+            <span class="muted description">{listing.description}</span>
+          </span>
+          {#if !installed}
+            <button class="ghost" disabled={busy} onclick={() => offer(() => registryDownload(listing.id, release.version))}>
+              {t("addons.install")}
+            </button>
+          {:else if isNewer(release.version, installed)}
+            <button class="ghost" disabled={busy} onclick={() => offer(() => registryDownload(listing.id, release.version))}>
+              {t("registry.update", { version: release.version })}
+            </button>
+          {:else}
+            <span class="muted">{t("registry.installed")}</span>
+          {/if}
+        </li>
+      {:else}
+        <li class="muted">{t("registry.empty")}</li>
+      {/each}
+    </ul>
+  {/if}
 </dialog>
 
 <style>
@@ -245,6 +301,21 @@
     align-items: center;
     justify-content: space-between;
     padding: 4px 0;
+  }
+  .description {
+    display: block;
+    margin: 2px 0 0;
+  }
+  .name .warning {
+    display: block;
+  }
+  .verified {
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    font-size: 11px;
   }
   .file input {
     position: absolute;
