@@ -23,6 +23,7 @@ stillpost-core = { path = "../stillpost-core" }
 stillpost-model = { path = "../stillpost-model" }
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-opener = "2.7.3"
+tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }

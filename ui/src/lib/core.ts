@@ -87,6 +87,15 @@ export function onSyncEvents(listener: (event: SyncEvent) => void): () => void {
 }
 
 /** Writes a line to the app's terminal; only builds made with VITE_MEASURE=1 call it. */
+export interface AvailableUpdate {
+  version: string;
+  notes: string | null;
+}
+
+/** A newer release, or null; the next call to updateInstall installs it and restarts. */
+export const updateCheck = () => invoke<AvailableUpdate | null>("update_check");
+export const updateInstall = () => invoke<void>("update_install");
+
 export const measureLog = (line: string) => void invoke("measure_log", { line }).catch(() => {});
 
 export const listAddonViews = () => invoke<AddonView[]>("list_addon_views");

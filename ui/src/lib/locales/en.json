@@ -119,5 +119,12 @@
   "registry.verifiedHelp": "A Stillpost maintainer read this version's code",
   "registry.update": "Update to {version}",
   "registry.installed": "Installed",
-  "error.registry": "The add-on registry failed ({detail})"
+  "error.registry": "The add-on registry failed ({detail})",
+  "settings.updates": "Look for new versions at start",
+  "update.title": "Update",
+  "update.available": "Stillpost {version} is available.",
+  "update.install": "Install and restart",
+  "update.installing": "Installing…",
+  "update.later": "Later",
+  "error.update": "The update failed ({detail})"
 }

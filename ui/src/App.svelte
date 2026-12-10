@@ -10,6 +10,7 @@
   import Logo from "./lib/Logo.svelte";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
+  import UpdateNotice from "./lib/UpdateNotice.svelte";
   import { registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
@@ -76,6 +77,7 @@
 <AccountsSheet />
 <LinkDialog />
 <SettingsSheet />
+<UpdateNotice />
 
 {#if shell.notice}
   <div class="notice" role="status">{shell.notice}</div>

@@ -2,6 +2,7 @@
 
 mod addons;
 mod messages;
+mod updates;
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -461,6 +462,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(messages::Links::default());
     app.manage(addons);
     app.manage(Registry::default());
+    app.manage(updates::Pending::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -470,6 +472,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol(addons::SCHEME, |ctx, request| {
             addons::serve(&ctx.app_handle().state(), request)
         })
@@ -499,7 +502,9 @@ fn main() {
             registry_download,
             measure_log,
             link_events,
-            open_link
+            open_link,
+            updates::update_check,
+            updates::update_install
         ])
         .run(tauri::generate_context!())
         .expect("Stillpost failed to start");
@@ -518,7 +523,10 @@ mod tests {
             .and_then(|rest| rest.split(']').next())
             .unwrap();
 
-        for command in handler.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+        let commands = handler
+            .split(',')
+            .map(|c| c.trim().rsplit("::").next().unwrap());
+        for command in commands.filter(|c| !c.is_empty()) {
             let permission = format!("\"allow-{}\"", command.replace('_', "-"));
             assert!(
                 build.contains(&format!("\"{command}\"")),

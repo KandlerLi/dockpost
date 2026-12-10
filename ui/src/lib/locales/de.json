@@ -119,5 +119,12 @@
   "registry.verifiedHelp": "Ein Stillpost-Maintainer hat den Code dieser Version gelesen",
   "registry.update": "Auf {version} aktualisieren",
   "registry.installed": "Installiert",
-  "error.registry": "Das Add-on-Verzeichnis hat einen Fehler gemeldet ({detail})"
+  "error.registry": "Das Add-on-Verzeichnis hat einen Fehler gemeldet ({detail})",
+  "settings.updates": "Beim Start nach neuen Versionen suchen",
+  "update.title": "Update",
+  "update.available": "Stillpost {version} ist verfügbar.",
+  "update.install": "Installieren und neu starten",
+  "update.installing": "Wird installiert …",
+  "update.later": "Später",
+  "error.update": "Das Update ist fehlgeschlagen ({detail})"
 }

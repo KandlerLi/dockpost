@@ -14,6 +14,7 @@
   } from "./core";
   import { CATALOGS, chooseLanguage, language, languageName, systemLanguage, t } from "./i18n.svelte";
   import { notify, shell } from "./shell.svelte";
+  import { setUpdatesEnabled, updatesEnabled } from "./updates";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let addons: InstalledAddon[] = $state([]);
@@ -119,6 +120,10 @@
     </select>
   </label>
   <p class="muted">{t("settings.languageHelp")}</p>
+  <label class="check">
+    <input type="checkbox" checked={updatesEnabled(localStorage)} onchange={(e) => setUpdatesEnabled(localStorage, e.currentTarget.checked)} />
+    {t("settings.updates")}
+  </label>
 
   <h3>{t("addons.title")}</h3>
   {#if pending}
@@ -240,6 +245,12 @@
     gap: 6px;
     font-size: 13px;
     color: var(--muted);
+  }
+  label.check {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 12px;
+    color: var(--ink);
   }
   select {
     padding: 8px 10px;

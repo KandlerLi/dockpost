@@ -53,6 +53,11 @@ for name in signed update; do
 done
 mkdir "$fixtures/tampered"
 (cd "$fixtures/tampered" && unzip -q ../signed.zip && sed -i 's/Notes<\/h1>/Changed<\/h1>/' index.html && zip -qr ../tampered.zip .)
+# An app update signed with a test key, and the package that does not match its signature.
+npx tauri signer generate --ci -w "$fixtures/updater.key" >/dev/null
+echo "the update" > "$fixtures/update.bin"
+npx tauri signer sign --private-key-path "$fixtures/updater.key" --password "" "$fixtures/update.bin" >/dev/null
+echo "a changed update" > "$fixtures/update.bin"
 
 export STILLPOST_E2E_APP="$target/debug/stillpost" STILLPOST_E2E_FIXTURES="$fixtures"
 export LANG=en_US.UTF-8 LANGUAGE=en

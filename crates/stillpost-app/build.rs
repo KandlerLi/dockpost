@@ -28,6 +28,8 @@ fn main() {
         "install_addon",
         "uninstall_addon",
         "measure_log",
+        "update_check",
+        "update_install",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

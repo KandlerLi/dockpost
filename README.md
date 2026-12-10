@@ -148,7 +148,9 @@ Releases are built by `.github/workflows/release.yml` from a version tag:
 
 3. The workflow builds on Linux, macOS and Windows and attaches the installers to a
    draft release. Install each one on its system and start it.
-4. Write the release notes and publish the draft.
+4. Write the release notes and publish the draft. Installed copies offer the update
+   from then on; the workflow signs it with the updater key from the Actions secrets
+   ([docs/updates.md](docs/updates.md)).
 
 macOS runners count ten times against the Actions minutes of a private repository, so
 the first release waits until the repository is public.
