@@ -137,7 +137,7 @@ test("archiving moves it to the Archive, and Undo brings it back", { skip }, asy
   });
 });
 
-test("Create event hands the message to the calendar's form", { skip }, async () => {
+test("Create event hands the message to the calendar, and the saved event shows in the week", { skip }, async () => {
   await inView("Mail", async () => {
     const action = await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Create event"]')), 10_000, "no Create event");
     await action.click();
@@ -148,6 +148,8 @@ test("Create event hands the message to the calendar's form", { skip }, async ()
   try {
     const title = await driver.wait(until.elementLocated(By.css("form input.title")), 10_000, "no event form");
     await driver.wait(async () => (await title.getProperty("value")) === SUBJECT, 10_000, "title not prefilled");
+    await driver.findElement(By.css('form button[type="submit"]')).click();
+    await waitFor(until.elementLocated(By.xpath(`//*[contains(@class, "event")]//strong[normalize-space(.)="${SUBJECT}"]`)));
   } finally {
     await driver.switchTo().defaultContent();
   }
