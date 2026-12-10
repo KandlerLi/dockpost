@@ -1,4 +1,4 @@
-package stillpost:mail@0.1.0;
+package stillpost:provider@1.0.0;
 
 /// HTTP on an add-on's behalf, provided by the core. The core allows only the
 /// origin of the account being served, with its credentials attached, and the
@@ -90,14 +90,30 @@ interface account {
     sign-in: func(server: string) -> result<signed-in, error>;
 }
 
-/// Implemented by mail providers: they turn a backend into the core's mail model.
-interface store {
+/// What every store's calls share: the account they serve, and how they fail.
+interface types {
     record account {
         /// The provider's own id for the account, such as a JMAP account id.
         remote-id: string,
         /// The URL the account was signed in at.
         server: string,
     }
+
+    variant error {
+        /// The server rejected the account's credentials.
+        unauthorized,
+        /// The provider tried to reach a URL it may not.
+        not-permitted(string),
+        /// The server could not be reached or failed; the same call may succeed later.
+        unreachable(string),
+        /// The server refused the call; repeating it will not help.
+        failed(string),
+    }
+}
+
+/// Implemented by mail providers: they turn a backend into the core's mail model.
+interface mail-store {
+    use types.{account, error};
 
     enum role {
         inbox,
@@ -197,17 +213,6 @@ interface store {
         draft: option<string>,
     }
 
-    variant error {
-        /// The server rejected the account's credentials.
-        unauthorized,
-        /// The provider tried to reach a URL it may not.
-        not-permitted(string),
-        /// The server could not be reached or failed; the same call may succeed later.
-        unreachable(string),
-        /// The server refused the call; repeating it will not help.
-        failed(string),
-    }
-
     /// One round of changes since `states`.
     sync: func(account: account, states: states) -> result<changes, error>;
 
@@ -237,10 +242,7 @@ interface store {
 /// Implemented by calendar providers. They serve occurrences, expanded by the server, within
 /// a window the core names (ADR 5): views never see recurrence rules.
 interface calendar-store {
-    record account {
-        remote-id: string,
-        server: string,
-    }
+    use types.{account, error};
 
     record calendar {
         id: string,
@@ -283,11 +285,6 @@ interface calendar-store {
         time-zone: option<string>,
         /// Whether it blocks the time for free/busy lookups.
         busy: bool,
-    }
-
-    record window {
-        start: s64,
-        end: s64,
     }
 
     record changes {
@@ -336,20 +333,9 @@ interface calendar-store {
         series,
     }
 
-    variant error {
-        /// The server rejected the account's credentials.
-        unauthorized,
-        /// The provider tried to reach a URL it may not.
-        not-permitted(string),
-        /// The server could not be reached or failed; the same call may succeed later.
-        unreachable(string),
-        /// The server refused the call; repeating it will not help.
-        failed(string),
-    }
-
     /// One round of changes within `window` since `state`. A state from another window
     /// starts over.
-    sync: func(account: account, state: option<string>, window: window) -> result<changes, error>;
+    sync: func(account: account, state: option<string>, window: span) -> result<changes, error>;
 
     /// Creates an event and returns its ID.
     create: func(account: account, event: details) -> result<string, error>;
@@ -361,11 +347,9 @@ interface calendar-store {
     remove: func(account: account, event: string, scope: scope) -> result<_, error>;
 }
 
+/// Implemented by task providers.
 interface tasks-store {
-    record account {
-        remote-id: string,
-        server: string,
-    }
+    use types.{account, error};
 
     record task-list {
         id: string,
@@ -409,17 +393,6 @@ interface tasks-store {
         time-zone: option<string>,
     }
 
-    variant error {
-        /// The server rejected the account's credentials.
-        unauthorized,
-        /// The provider tried to reach a URL it may not.
-        not-permitted(string),
-        /// The server could not be reached or failed; the same call may succeed later.
-        unreachable(string),
-        /// The server refused the call; repeating it will not help.
-        failed(string),
-    }
-
     /// One round of changes since `state`.
     sync: func(account: account, state: option<string>) -> result<changes, error>;
 
@@ -441,9 +414,9 @@ world account-provider {
 }
 
 /// A provider add-on that serves mail.
-world provider {
+world mail-provider {
     include account-provider;
-    export store;
+    export mail-store;
 }
 
 /// A provider add-on that serves calendars.
@@ -454,7 +427,7 @@ world calendar-provider {
 
 /// A provider add-on that serves mail and calendars.
 world mail-and-calendar-provider {
-    include provider;
+    include mail-provider;
     export calendar-store;
 }
 

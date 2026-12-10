@@ -5,11 +5,11 @@
 
 wit_bindgen::generate!({ world: "tasks-provider", path: "../../wit" });
 
-use exports::stillpost::mail::account::{self, SignedIn};
-use exports::stillpost::mail::tasks_store::{
+use exports::stillpost::provider::account::{self, SignedIn};
+use exports::stillpost::provider::tasks_store::{
     self, Account, Changes, Details, Error, Task, TaskList,
 };
-use stillpost::mail::database::{self, Value};
+use stillpost::provider::database::{self, Value};
 
 struct Notebook;
 

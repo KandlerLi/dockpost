@@ -10,10 +10,10 @@
 
 wit_bindgen::generate!({ world: "mail-and-calendar-provider", path: "../../wit" });
 
-use exports::stillpost::mail::account::{self, SignedIn};
-use exports::stillpost::mail::calendar_store as calendar;
-use exports::stillpost::mail::store::{self, Account, Changes, Error, States};
-use stillpost::mail::{database, http};
+use exports::stillpost::provider::account::{self, SignedIn};
+use exports::stillpost::provider::calendar_store as calendar;
+use exports::stillpost::provider::mail_store::{self as store, Account, Changes, Error, States};
+use stillpost::provider::{database, http};
 
 struct Test;
 
@@ -130,7 +130,7 @@ impl calendar::Guest for Test {
     fn sync(
         _: calendar::Account,
         _: Option<String>,
-        window: calendar::Window,
+        window: calendar::Span,
     ) -> Result<calendar::Changes, calendar::Error> {
         let rows = query(
             "SELECT id, calendar, title, start, end, step, count FROM event",

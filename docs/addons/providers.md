@@ -8,7 +8,7 @@ A provider is a [WebAssembly component](https://component-model.bytecodealliance
 that the core runs in wasmtime
 ([ADR 3](../decisions/0003-wasmtime-component-model-for-add-on-logic.md),
 [ADR 4](../decisions/0004-accounts-are-sign-ins-served-by-provider-add-ons.md)). It
-implements the interfaces in [`wit/mail.wit`](../../wit/mail.wit) and reaches the
+implements the interfaces in [`wit/provider.wit`](../../wit/provider.wit) and reaches the
 outside world only through what the core imports into it.
 
 The example to read alongside this page is
@@ -17,24 +17,25 @@ its own database, so it runs without a server.
 
 ## Pick a world
 
-A world in `mail.wit` names what a component imports and exports. Pick the one that
+A world in `provider.wit` names what a component imports and exports. Pick the one that
 matches the contracts the provider serves:
 
 | World | Exports | Manifest `provides` |
 |---|---|---|
 | `account-provider` | `account` | none: the base the others include |
-| `provider` | `account`, `store` | `mail.store` |
+| `mail-provider` | `account`, `mail-store` | `mail.store` |
 | `calendar-provider` | `account`, `calendar-store` | `calendar.store` |
 | `tasks-provider` | `account`, `tasks-store` | `tasks.store` |
-| `mail-and-calendar-provider` | `account`, `store`, `calendar-store` | both |
+| `mail-and-calendar-provider` | `account`, `mail-store`, `calendar-store` | both |
 | `groupware-provider` | all four | all three |
 
-Every world imports `http` and `database`, and exports `account`.
+Every world imports `http` and `database`, and exports `account`. The stores share
+the `account` record and the `error` variant from `types`.
 
 ## Set up the crate
 
 Rust with [`wit-bindgen`](https://github.com/bytecodealliance/wit-bindgen) is the tested
-way. Copy `wit/mail.wit` into your crate, then:
+way. Copy `wit/provider.wit` into your crate, then:
 
 ```toml
 # Cargo.toml
@@ -49,9 +50,9 @@ wit-bindgen = "0.64.0"
 // src/lib.rs
 wit_bindgen::generate!({ world: "tasks-provider", path: "wit" });
 
-use exports::stillpost::mail::account::{self, SignedIn};
-use exports::stillpost::mail::tasks_store::{self, Account, Changes, Details, Error};
-use stillpost::mail::{database, http};
+use exports::stillpost::provider::account::{self, SignedIn};
+use exports::stillpost::provider::tasks_store::{self, Account, Changes, Details, Error};
+use stillpost::provider::{database, http};
 
 struct MyProvider;
 
@@ -182,7 +183,7 @@ is a string of your own; the core stores it between syncs and passes it back:
 - The list of mailboxes, calendars or task lists in a round is the complete set when
   the contract says so; the core drops the others.
 
-`calendar-store.sync` also receives a `window`, the time range to serve, and sends
+`calendar-store.sync` also receives a `window`, a `span` of time to serve, and sends
 occurrences: the server expands recurring events
 ([ADR 5](../decisions/0005-calendar-events-sync-as-occurrences-in-a-window.md)).
 The window is a pair of UTC timestamps in milliseconds, from 60 days before the current
@@ -192,7 +193,7 @@ days. A `color` of `none` lets the view pick one.
 
 The core syncs each account every five minutes, again after each write, and mail at once
 when its `push-url` announces a change. After a failure it retries with a backoff from 15 seconds to five
-minutes. `store` adds `push-url` and `is-change` for servers that announce changes over
+minutes. `mail-store` adds `push-url` and `is-change` for servers that announce changes over
 server-sent events.
 
 The Notebook example returns everything every time, with `tasks-reset`. A provider for
@@ -204,7 +205,7 @@ only what changed.
 `create`, `update` and `remove` change the server; `create` returns the new item's ID.
 A missing item in `remove` is not an error. IDs must be unique within the account and
 stable across syncs, or the views lose track of what the user selected. A store the
-server serves read-only, such as a holiday calendar, returns `failed` from every write. `store.submit` must be idempotent by
+server serves read-only, such as a holiday calendar, returns `failed` from every write. `mail-store.submit` must be idempotent by
 `message-id`: a retry after a lost answer must not send twice.
 
 ### Errors

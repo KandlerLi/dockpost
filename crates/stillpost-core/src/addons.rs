@@ -23,7 +23,7 @@ use crate::{Credentials, Error, credentials, ensure_secure};
 
 mod bindings {
     wasmtime::component::bindgen!({
-        world: "provider",
+        world: "mail-provider",
         path: "../../wit",
         imports: { default: async },
         exports: { default: async },
@@ -38,8 +38,8 @@ mod account_bindings {
         imports: { default: async },
         exports: { default: async },
         with: {
-            "stillpost:mail/http": super::bindings::stillpost::mail::http,
-            "stillpost:mail/database": super::bindings::stillpost::mail::database,
+            "stillpost:provider/http": super::bindings::stillpost::provider::http,
+            "stillpost:provider/database": super::bindings::stillpost::provider::database,
         },
     });
 }
@@ -52,8 +52,9 @@ mod calendar_bindings {
         imports: { default: async },
         exports: { default: async },
         with: {
-            "stillpost:mail/http": super::bindings::stillpost::mail::http,
-            "stillpost:mail/database": super::bindings::stillpost::mail::database,
+            "stillpost:provider/http": super::bindings::stillpost::provider::http,
+            "stillpost:provider/database": super::bindings::stillpost::provider::database,
+            "stillpost:provider/types": super::bindings::stillpost::provider::types,
         },
     });
 }
@@ -66,17 +67,18 @@ mod tasks_bindings {
         imports: { default: async },
         exports: { default: async },
         with: {
-            "stillpost:mail/http": super::bindings::stillpost::mail::http,
-            "stillpost:mail/database": super::bindings::stillpost::mail::database,
+            "stillpost:provider/http": super::bindings::stillpost::provider::http,
+            "stillpost:provider/database": super::bindings::stillpost::provider::database,
+            "stillpost:provider/types": super::bindings::stillpost::provider::types,
         },
     });
 }
 
-pub(crate) use account_bindings::exports::stillpost::mail::account;
-pub(crate) use bindings::exports::stillpost::mail::store;
-use bindings::stillpost::mail::{database, http};
-pub(crate) use calendar_bindings::exports::stillpost::mail::calendar_store as calendar;
-pub(crate) use tasks_bindings::exports::stillpost::mail::tasks_store as tasks;
+pub(crate) use account_bindings::exports::stillpost::provider::account;
+pub(crate) use bindings::exports::stillpost::provider::mail_store as store;
+use bindings::stillpost::provider::{database, http};
+pub(crate) use calendar_bindings::exports::stillpost::provider::calendar_store as calendar;
+pub(crate) use tasks_bindings::exports::stillpost::provider::tasks_store as tasks;
 
 const JMAP_MANIFEST: &str = include_str!("../../stillpost-jmap-provider/addon.toml");
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("STILLPOST_JMAP_PROVIDER"));
@@ -199,7 +201,7 @@ pub(crate) struct Provider<T: Transport> {
     pub(crate) account: Option<stillpost_addon::AccountEntry>,
     signs_in: account_bindings::AccountProviderPre<HostState<T>>,
     /// Only for providers of `mail.store`.
-    mail: Option<bindings::ProviderPre<HostState<T>>>,
+    mail: Option<bindings::MailProviderPre<HostState<T>>>,
     /// Only for providers of `calendar.store`.
     calendar: Option<calendar_bindings::CalendarProviderPre<HostState<T>>>,
     /// Only for providers of `tasks.store`.
@@ -279,7 +281,7 @@ impl<T: Transport> Provider<T> {
                 .transpose()
                 .map_err(addon)?,
             mail: serves_mail
-                .then(|| bindings::ProviderPre::new(pre))
+                .then(|| bindings::MailProviderPre::new(pre))
                 .transpose()
                 .map_err(addon)?,
             data: Arc::default(),
@@ -312,7 +314,7 @@ impl<T: Transport> Provider<T> {
         store.data_mut().refreshed = true;
         let bindings = within(self.limits, self.signs_in.instantiate_async(&mut store)).await?;
         let call = bindings
-            .stillpost_mail_account()
+            .stillpost_provider_account()
             .call_sign_in(&mut store, server.as_str());
         Ok(within(self.limits, call).await??)
     }
@@ -454,17 +456,17 @@ impl<T: Transport> CalendarInstance<T> {
     pub(crate) async fn sync(
         &mut self,
         state: Option<&str>,
-        window: calendar::Window,
+        window: calendar::Span,
     ) -> Result<calendar::Changes, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let calendars = self.bindings.stillpost_provider_calendar_store();
         let call = calendars.call_sync(&mut self.store, &self.account, state, window);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn create(&mut self, details: &calendar::Details) -> Result<String, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let calendars = self.bindings.stillpost_provider_calendar_store();
         let call = calendars.call_create(&mut self.store, &self.account, details);
         Ok(within(self.limits, call).await??)
     }
@@ -476,7 +478,7 @@ impl<T: Transport> CalendarInstance<T> {
         scope: calendar::Scope,
     ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let calendars = self.bindings.stillpost_provider_calendar_store();
         let call = calendars.call_update(&mut self.store, &self.account, event, details, scope);
         Ok(within(self.limits, call).await??)
     }
@@ -487,7 +489,7 @@ impl<T: Transport> CalendarInstance<T> {
         scope: calendar::Scope,
     ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.stillpost_mail_calendar_store();
+        let calendars = self.bindings.stillpost_provider_calendar_store();
         let call = calendars.call_remove(&mut self.store, &self.account, event, scope);
         Ok(within(self.limits, call).await??)
     }
@@ -504,14 +506,14 @@ pub(crate) struct TasksInstance<T: Transport> {
 impl<T: Transport> TasksInstance<T> {
     pub(crate) async fn sync(&mut self, state: Option<&str>) -> Result<tasks::Changes, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_tasks_store();
+        let store = self.bindings.stillpost_provider_tasks_store();
         let call = store.call_sync(&mut self.store, &self.account, state);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn create(&mut self, details: &tasks::Details) -> Result<String, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_tasks_store();
+        let store = self.bindings.stillpost_provider_tasks_store();
         let call = store.call_create(&mut self.store, &self.account, details);
         Ok(within(self.limits, call).await??)
     }
@@ -523,27 +525,16 @@ impl<T: Transport> TasksInstance<T> {
         details: &tasks::Details,
     ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_tasks_store();
+        let store = self.bindings.stillpost_provider_tasks_store();
         let call = store.call_update(&mut self.store, &self.account, list, task, details);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn remove(&mut self, list: &str, task: &str) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_tasks_store();
+        let store = self.bindings.stillpost_provider_tasks_store();
         let call = store.call_remove(&mut self.store, &self.account, list, task);
         Ok(within(self.limits, call).await??)
-    }
-}
-
-impl From<tasks::Error> for Error {
-    fn from(error: tasks::Error) -> Self {
-        match error {
-            tasks::Error::Unauthorized => Error::Unauthorized,
-            tasks::Error::NotPermitted(reason) => Error::NotPermitted(reason),
-            tasks::Error::Unreachable(reason) => Error::Unreachable(reason),
-            tasks::Error::Failed(reason) => Error::Provider(reason),
-        }
     }
 }
 
@@ -575,17 +566,6 @@ impl tasks::Task {
             done: self.done,
             important: self.important,
         })
-    }
-}
-
-impl From<calendar::Error> for Error {
-    fn from(error: calendar::Error) -> Self {
-        match error {
-            calendar::Error::Unauthorized => Error::Unauthorized,
-            calendar::Error::NotPermitted(reason) => Error::NotPermitted(reason),
-            calendar::Error::Unreachable(reason) => Error::Unreachable(reason),
-            calendar::Error::Failed(reason) => Error::Provider(reason),
-        }
     }
 }
 
@@ -678,7 +658,7 @@ fn add_wasi_basics<T: WasiView>(linker: &mut Linker<T>) -> wasmtime::Result<()> 
 /// One running provider instance for one account.
 pub(crate) struct Instance<T: Transport> {
     store: Store<HostState<T>>,
-    bindings: bindings::Provider,
+    bindings: bindings::MailProvider,
     account: store::Account,
     limits: Limits,
 }
@@ -688,14 +668,14 @@ pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 impl<T: Transport> Instance<T> {
     pub(crate) async fn sync(&mut self, states: &States) -> Result<Changes, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_sync(&mut self.store, &self.account, states);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn push_url(&mut self) -> Result<Option<Url>, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_push_url(&mut self.store, &self.account);
         let url = within(self.limits, call).await??;
         url.map(|url| Url::parse(&url).map_err(|_| Error::InvalidServer(url)))
@@ -704,42 +684,42 @@ impl<T: Transport> Instance<T> {
 
     pub(crate) async fn is_change(&mut self, event: &str, data: &str) -> Result<bool, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_is_change(&mut self.store, &self.account, event, data);
         within(self.limits, call).await
     }
 
     pub(crate) async fn body(&mut self, email: &str) -> Result<Option<MessageBody>, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_body(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn update(&mut self, email: &str, update: &EmailUpdate) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_update(&mut self.store, &self.account, email, update);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn save_draft(&mut self, message: &Outgoing) -> Result<String, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_save_draft(&mut self.store, &self.account, message);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn submit(&mut self, message: &Outgoing) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_submit(&mut self.store, &self.account, message);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn remove(&mut self, email: &str) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.stillpost_mail_store();
+        let store = self.bindings.stillpost_provider_mail_store();
         let call = store.call_remove(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }
@@ -766,6 +746,7 @@ impl From<account::Error> for Error {
     }
 }
 
+/// Every store fails the same way.
 impl From<store::Error> for Error {
     fn from(error: store::Error) -> Self {
         match error {

@@ -200,12 +200,12 @@ scopes                 = [
 ```
 
 The core runs the sign-in flow and holds the credentials. Then it calls the
-provider's `account.sign-in` (`wit/mail.wit`), which every provider exports;
+provider's `account.sign-in` (`wit/provider.wit`), which every provider exports;
 the core adds the credentials to the provider's requests to that origin. The
 provider answers with the account's ID, name, the URL to serve it from and
 the contracts it offers. JMAP reads these from the account's capabilities.
 An account that offers nothing is turned down. Only providers of
-`mail.store` export `store` as well. Users switch each contract on or off in
+`mail.store` export `mail-store` as well. Users switch each contract on or off in
 the account list; mail syncs only while `mail.store` is on.
 
 ### Manifest
@@ -418,9 +418,9 @@ to, so modules never see provider differences:
   where it does not, by the provider, within a year-long window around today,
   with the ID of its series
   ([ADR 5](decisions/0005-calendar-events-sync-as-occurrences-in-a-window.md));
-  providers serve them through `calendar-store` in `wit/mail.wit`
+  providers serve them through `calendar-store` in `wit/provider.wit`
 - `TaskList`, `Task` (title, notes, due day, done, important), served
-  through `tasks-store` in `wit/mail.wit`
+  through `tasks-store` in `wit/provider.wit`
 - Every object carries its provider ID and a sync state, so changes map back
   to the right backend.
 
@@ -545,7 +545,7 @@ sync engine keeps that cache in step with each provider.
 
 Each account has one background watcher in the core. The provider component
 works out what changed and returns it in the neutral model of the
-`stillpost:mail/store` contract; the core stores it and runs the push
+`stillpost:provider/mail-store` contract; the core stores it and runs the push
 connection. For JMAP it works like this:
 
 1. **First sync:** all mailboxes and the newest 500 email summaries, in one

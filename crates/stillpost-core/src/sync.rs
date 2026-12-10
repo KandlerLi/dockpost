@@ -34,14 +34,14 @@ pub struct SyncReport {
 
 /// The occurrences calendars sync (ADR 5): from 60 days before the current month starts
 /// to 305 days after, 365 days in all.
-pub(crate) fn calendar_window(now: Timestamp) -> calendar::Window {
+pub(crate) fn calendar_window(now: Timestamp) -> calendar::Span {
     let month = now
         .to_zoned_datetime(TimeZone::UTC)
         .date()
         .first_of_month()
         .to_zoned_datetime(TimeZone::UTC)
         .map_or(now.as_millisecond(), |z| z.timestamp().as_millisecond());
-    calendar::Window {
+    calendar::Span {
         start: month - 60 * DAY_MS,
         end: month + 305 * DAY_MS,
     }
