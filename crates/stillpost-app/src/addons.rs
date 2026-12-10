@@ -457,24 +457,90 @@ mod tests {
     }
 
     fn package_of(id: &str, version: &str, permissions: &str) -> Vec<u8> {
+        signed_package(id, version, permissions, None, b"<p>notes")
+    }
+
+    /// A view package, signed by `author` when given, with `index` as its page after
+    /// signing (anything but `<p>notes` makes it a tampered package).
+    fn signed_package(
+        id: &str,
+        version: &str,
+        permissions: &str,
+        author: Option<&minisign::KeyPair>,
+        index: &[u8],
+    ) -> Vec<u8> {
         use std::io::Write;
+        let key = author.map_or_else(String::new, |a| format!("key = \"{}\"\n", a.pk.to_base64()));
         let manifest = format!(
-            "id = \"{id}\"\nversion = \"{version}\"\nprovides = [\"notes.view\"]\n\
+            "id = \"{id}\"\nversion = \"{version}\"\n{key}provides = [\"notes.view\"]\n\
              permissions = {permissions}\nlanguages = [\"en\"]\n\
              [contributes.rail]\nicon = \"notes.svg\"\ntitle = \"Notes\"\n"
         );
+        let mut files: BTreeMap<String, Vec<u8>> = [
+            ("addon.toml", manifest.into_bytes()),
+            ("index.html", b"<p>notes".to_vec()),
+            ("notes.svg", b"<svg/>".to_vec()),
+        ]
+        .into_iter()
+        .map(|(p, b)| (p.to_owned(), b))
+        .collect();
+        if let Some(author) = author {
+            let content = std::io::Cursor::new(stillpost_addon::signed_content(&files));
+            let signature = minisign::sign(None, &author.sk, content, None, None).unwrap();
+            files.insert(
+                stillpost_addon::SIGNATURE.to_owned(),
+                signature.into_string().into_bytes(),
+            );
+        }
+        files.insert("index.html".to_owned(), index.to_vec());
         let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (name, content) in [
-            ("addon.toml", manifest.as_bytes()),
-            ("index.html", b"<p>notes"),
-            ("notes.svg", b"<svg/>"),
-        ] {
+        for (name, content) in &files {
             writer
                 .start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(content).unwrap();
         }
         writer.finish().unwrap().into_inner()
+    }
+
+    fn author() -> minisign::KeyPair {
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
+    }
+
+    /// The steps of a manual check, as the settings dialog takes them: what each package
+    /// shows before installing, and what is refused.
+    #[test]
+    fn signed_updates_keep_their_key_and_tampered_packages_are_refused() {
+        let dir = std::env::temp_dir().join(format!("stillpost-signed-{}", std::process::id()));
+        let (addons, _) = Addons::built_in().unwrap().with_installed(&dir);
+        let (first, second) = (author(), author());
+        let id = "org.example.notes";
+        let v1 = signed_package(id, "1.0.0", "[]", Some(&first), b"<p>notes");
+
+        let (package, new) = addons.inspect(&v1).unwrap();
+        addons.install(&package, &v1).unwrap();
+        let (_, same) = addons.inspect(&v1).unwrap();
+        let (_, other_key) = addons
+            .inspect(&signed_package(
+                id,
+                "1.1.0",
+                "[]",
+                Some(&second),
+                b"<p>notes",
+            ))
+            .unwrap();
+        let (_, unsigned) = addons.inspect(&package_of(id, "1.1.0", "[]")).unwrap();
+        let tampered = addons.inspect(&signed_package(id, "1.1.0", "[]", Some(&first), b"<p>evil"));
+
+        assert!(new.signed && new.installed.is_none() && !new.key_changed);
+        assert!(new.key.as_deref().is_some_and(|k| k.contains('…')));
+        assert!(same.signed && !same.key_changed && same.new_permissions.is_empty());
+        assert!(other_key.signed && other_key.key_changed);
+        assert!(!unsigned.signed && unsigned.key_changed);
+        let refused = tampered.unwrap_err();
+        assert_eq!(refused.code, "invalid-package");
+        assert!(refused.message.contains("signature"), "{}", refused.message);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

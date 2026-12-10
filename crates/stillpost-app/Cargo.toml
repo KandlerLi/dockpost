@@ -34,4 +34,5 @@ windows-native-keyring-store = "1.1.0"
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 
 [dev-dependencies]
+minisign = "0.11.0"
 zip = { version = "9.9.0", default-features = false }
