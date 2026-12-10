@@ -369,10 +369,12 @@ that accounts still use is refused. Planned:
 
 v1 ships two providers: JMAP for Stalwart and Microsoft Graph for personal
 Outlook accounts. Both are JSON over HTTPS, so neither needs IMAP or SMTP.
+Tasks on a JMAP server come over CalDAV on the same origin
+([ADR 8](decisions/0008-tasks-on-jmap-servers-come-over-caldav-in-the-jmap-provider.md)).
 
 | | JMAP (Stalwart) | Microsoft Graph (Outlook.com) |
 | --- | --- | --- |
-| Capabilities | mail, calendar, contacts (calendar and contacts depend on the server version) | mail, calendar, tasks (Microsoft To Do), contacts |
+| Capabilities | mail, calendar, contacts (calendar and contacts depend on the server version), tasks over CalDAV | mail, calendar, tasks (Microsoft To Do), contacts |
 | Sign-in | OIDC via the server's identity provider, or app password | OAuth 2.0 + PKCE, public client, `consumers` authority |
 | Discovery | `/.well-known/jmap` session object | Fixed endpoints |
 | Incremental sync | `Foo/changes` with state strings | Delta queries |

@@ -8,6 +8,7 @@ const SERVER = "http://localhost:8080";
 const USER = "jane@example.com";
 const PASSWORD = process.env.STILLPOST_STALWART_PASSWORD ?? "stillpost-test";
 const SUBJECT = `Planning meeting ${Date.now()}`;
+const TASK = `Water the plants ${Date.now()}`;
 const skip = !process.env.STILLPOST_E2E_STALWART && "needs STILLPOST_E2E_STALWART and the Stalwart test server";
 
 let app;
@@ -27,6 +28,30 @@ async function jmap(calls) {
     }),
   });
   return (await response.json()).methodResponses.map(([, result]) => result);
+}
+
+/** The account's tasks as its CalDAV calendar keeps them: title, and whether done. */
+async function serverTasks() {
+  const response = await fetch(`${SERVER}/dav/cal/${encodeURIComponent(USER)}/default/`, {
+    method: "REPORT",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}`,
+      Depth: "1",
+      "Content-Type": "application/xml",
+    },
+    body: `<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop>
+      <c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>`,
+  });
+  const text = (await response.text()).replace(/\r?\n[ \t]/g, "");
+  return [...text.matchAll(/BEGIN:VTODO([\s\S]*?)END:VTODO/g)].map(([, todo]) => ({
+    title: /^SUMMARY:(.*)$/m.exec(todo)?.[1].trim(),
+    done: /^STATUS:COMPLETED/m.test(todo),
+  }));
+}
+
+/** Waits until the server keeps the task titled `title` in the state `done`. */
+async function onServer(title, done) {
+  await driver.wait(async () => (await serverTasks()).some((t) => t.title === title && t.done === done), 15_000, `${title} not on the server`);
 }
 
 /** Puts a message into the Inbox, and makes sure an Archive folder exists. */
@@ -153,4 +178,27 @@ test("Create event hands the message to the calendar, and the saved event shows 
   } finally {
     await driver.switchTo().defaultContent();
   }
+});
+
+test("the account's tasks come over CalDAV: added, edited and completed on the server", { skip }, async () => {
+  await inView("Tasks", async () => {
+    const list = By.xpath(`//aside//button[.//span[contains(., "${USER}")]]`);
+    await waitFor(until.elementLocated(list), 30_000);
+    await driver.findElement(list).click();
+    await driver.findElement(By.css("form.add input")).sendKeys(TASK, "\uE007");
+    await onServer(TASK, false);
+
+    const row = By.xpath(`//li[.//button[contains(@class, "title")][contains(., "${TASK}")]]`);
+    await waitFor(until.elementLocated(row));
+    await driver.findElement(row).findElement(By.css("button.title")).click();
+    const title = await driver.wait(until.elementLocated(By.css("form.edit input.big")), 10_000);
+    await title.sendKeys(" now");
+    await driver.findElement(By.xpath('//form[contains(@class, "edit")]//button[normalize-space(.)="Save"]')).click();
+    await onServer(`${TASK} now`, false);
+
+    const edited = By.xpath(`//li[.//button[contains(@class, "title")][contains(., "${TASK} now")]]`);
+    await waitFor(until.elementLocated(edited));
+    await driver.findElement(edited).findElement(By.css('input[type="checkbox"]')).click();
+    await onServer(`${TASK} now`, true);
+  });
 });

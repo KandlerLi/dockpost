@@ -452,8 +452,10 @@ async fn signs_in_with_oauth_through_an_identity_provider() {
     assert!(token_form.contains("grant_type=authorization_code"));
     assert!(token_form.contains("code=the-code"));
     assert!(token_form.contains("code_verifier="));
-    let (session, authorization) = core.http.requests().pop().unwrap();
-    assert_eq!(session, "GET https://oauth.example.com/jmap/session");
+    // The CalDAV probe for tasks follows the session, so the session is not the last request.
+    let (_, authorization) = (core.http.requests().into_iter())
+        .find(|(request, _)| request == "GET https://oauth.example.com/jmap/session")
+        .unwrap();
     assert_eq!(authorization.as_deref(), Some("Bearer at-1"));
 }
 
