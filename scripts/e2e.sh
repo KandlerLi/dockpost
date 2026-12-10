@@ -29,7 +29,7 @@ variant() { # variant <name> <version> [<key name> [<extra manifest line>]]
   cp -R e2e/fixtures/notes "$dir"
   sed -i "s/^version .*/version     = \"$2\"/" "$dir/addon.toml"
   if [ $# -eq 4 ]; then
-    { echo "$4"; cat "$dir/addon.toml"; } > "$dir/addon.toml.new"
+    { echo "$4"; grep -v "^${4%% *} " "$dir/addon.toml"; } > "$dir/addon.toml.new"
     mv "$dir/addon.toml.new" "$dir/addon.toml"
   fi
   if [ $# -ge 3 ]; then
@@ -46,7 +46,7 @@ keygen other > "$fixtures/other.pub"
 variant signed 1.0.0 author
 variant other-key 1.0.1 other
 variant unsigned 1.0.2
-variant update 1.1.0 author 'network     = ["api.example.com"]'
+variant update 1.1.0 author 'permissions = ["tasks:read", "tasks:write"]'
 # The registry's entries; the tests serve them under their own URL.
 for name in signed update; do
   pack release "$fixtures/$name.zip" --url "http://127.0.0.1/$name.zip" > "$fixtures/$name.release.json"

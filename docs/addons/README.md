@@ -26,6 +26,11 @@ npm install
 npm run build        # writes dist/, with addon.toml copied in
 ```
 
+`@stillpost/sdk` and `@stillpost/components` ship TypeScript and Svelte source, so a
+view needs a bundler such as Vite or esbuild. They are not on npm yet: outside this
+repository, run `npm pack` in `packages/sdk` and `packages/components` and install the
+tarballs (`npm install ../stillpost-sdk-0.1.0.tgz`).
+
 The page connects to the shell first, then renders:
 
 ```ts
@@ -69,12 +74,12 @@ Unknown fields are refused, so are unknown permissions. The fields:
 | `id` | Reverse DNS, such as `org.example.notes`: at least two dot-separated labels of lowercase letters, digits and `-`. IDs starting with `stillpost.` belong to the built-in add-ons. |
 | `version` | Semantic versioning. The registry offers the highest listed version as an update. |
 | `key` | The author's Ed25519 public key in minisign format. A package whose signature does not verify against it is refused. See [Packaging and signing](#packaging-and-signing). |
-| `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; `mail.view` is the view Stillpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
+| `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Stillpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
 | `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^0.1"`. Read but not enforced yet; state it anyway. |
 | `permissions` | What its SDK calls may do. See [Permissions](#permissions). |
 | `network` | Providers only: plain hostnames it may reach without the account's credentials, such as `api.example.com`. No scheme, port or wildcard. |
 | `languages` | The languages its strings come in. A view needs `en`. |
-| `[contributes.rail]` | Required for a view: `title`, and `icon`, an `.svg` or `.png` inside the package. The rail draws it as a silhouette in the theme's colours: draw it on a 24×24 grid, with the shape opaque and the rest transparent. |
+| `[contributes.rail]` | Required for a view: `title`, and `icon`, an `.svg` or `.png` inside the package. The rail draws it as a silhouette in the theme's colours: draw it on a 24×24 grid, with the shape opaque and the rest transparent. Only its alpha counts, so its colours, `currentColor` included, do not matter. |
 | `[[contributes.actions]]` | Actions other views can invoke with data. See [Actions](#actions-between-views). |
 | `[contributes.account]` | Providers only: how accounts are found and signed in. See [Writing a provider](providers.md#the-manifest). |
 | `contributes.commands`, `contributes.settings` | Reserved. Views register palette commands at run time instead, with `shell.commands`. |
@@ -168,6 +173,9 @@ and the view follows light and dark mode:
 | `--shadow`, `--radius` | Raised elements |
 | `--ease`, `--fast` | Transitions |
 
+There is no token for errors or fonts: pick your own, and give every token a fallback
+(`var(--ink, #222)`) so the first frame before the tokens arrive is readable.
+
 [`@stillpost/components`](../../packages/components) has a `Button` and a `Toast`
 styled with these tokens, for Svelte views.
 
@@ -177,12 +185,19 @@ The core syncs in the background. `mail.synced`, `calendar.synced` and `tasks.sy
 say when an account has new data: load again then. Each event's `error` is set when that
 sync failed.
 
+There is no event for an account being added or removed: `mail.synced` for an account
+you have not seen means a new one, and `mail.accounts()` is the current list.
+`mail.mailboxes` returns each mailbox's `unread` and `total` email counts.
+
 ### Commands and keys
 
 The shell's command palette (Ctrl K) lists the commands a view registers with
 `stillpost.shell.commands([...])`. A run arrives as a `command` event. Keys pressed
 inside the view stay in the view, so it handles its own shortcuts. `shortcut` in a
-command is only shown. Ctrl K itself is passed on to the shell.
+command is only shown. Ctrl K itself is passed on to the shell. A view stays loaded once
+opened, and its registration lasts as long as the view does; register again on a
+`language` event so the titles follow the language. Running a command shows the view
+before the event arrives.
 
 ### Storage
 
@@ -237,7 +252,12 @@ stillpost-package keygen ~/.config/stillpost/author.key   # once; asks for a pas
 stillpost-package pack dist --key ~/.config/stillpost/author.key
 ```
 
-`pack` writes `<id>-<version>.zip` and checks it the way Stillpost will. Keep the
+`keygen` writes the secret key and prints the public `key = "…"` line; `--unencrypted`
+skips the password, for build machines. `pack` writes `<id>-<version>.zip`, or the
+path given with `--out`, after checking the manifest, that `[contributes.rail]` names an
+icon in the package, and that a provider has a `component.wasm` built as a component
+with a `*.store` contract and `[contributes.account]`. `stillpost-package --help` lists
+the commands. Keep the
 secret key: every update must be signed with it. Stillpost treats an update signed by
 another key like a new add-on, and warns about it. Packages without a signature still
 install from a file, after a warning.

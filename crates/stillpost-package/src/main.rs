@@ -28,6 +28,14 @@ fn main() -> ExitCode {
         let at = args.iter().position(|a| a == name)?;
         args.get(at + 1).cloned()
     };
+    let usage = "usage:\n  stillpost-package keygen <secret-key-file> [--unencrypted]\n  \
+                 stillpost-package pack <dir> [--key <secret-key-file>] [--out <package.zip>]\n  \
+                 stillpost-package release <package.zip> --url <url>\n  \
+                 stillpost-package check-index <index.json> [--previous <index.json>]";
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{usage}");
+        return ExitCode::SUCCESS;
+    }
     let result = match args.first().map(String::as_str) {
         Some("keygen") if args.len() >= 2 => keygen(
             Path::new(&args[1]),
@@ -58,13 +66,7 @@ fn main() -> ExitCode {
             Path::new(&args[1]),
             flag("--previous").as_deref().map(Path::new),
         ),
-        _ => Err(
-            "usage:\n  stillpost-package keygen <secret-key-file> [--unencrypted]\n  \
-                  stillpost-package pack <dir> [--key <secret-key-file>] [--out <package.zip>]\n  \
-                  stillpost-package release <package.zip> --url <url>\n  \
-                  stillpost-package check-index <index.json> [--previous <index.json>]"
-                .to_owned(),
-        ),
+        _ => Err(usage.to_owned()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -181,7 +183,41 @@ fn pack(dir: &Path, key: Option<&Path>) -> Result<(Manifest, Vec<u8>)> {
     }
     let bytes = writer.finish().map_err(|e| e.to_string())?.into_inner();
     let package = Package::read(&bytes).map_err(|e| format!("the package is not valid: {e}"))?;
+    lint(&package)?;
     Ok((package.manifest, bytes))
+}
+
+/// Mistakes Stillpost would only notice once the package is installed and used.
+fn lint(package: &Package) -> Result<()> {
+    let m = &package.manifest;
+    let stores = m.provides.iter().any(|c| c.as_str().ends_with(".store"));
+    match package.files.get(stillpost_addon::COMPONENT) {
+        Some(wasm) => {
+            // A component, not a core module: `\0asm`, then the component layer's version.
+            if wasm.get(..8) != Some(b"\0asm\x0d\0\x01\0".as_slice()) {
+                return Err(format!(
+                    "{} is not a WebAssembly component: build it for wasm32-wasip2",
+                    stillpost_addon::COMPONENT
+                ));
+            }
+            if !stores || m.contributes.account.is_none() {
+                return Err(
+                    "a provider provides a *.store contract and has [contributes.account]".into(),
+                );
+            }
+        }
+        None if stores || m.contributes.account.is_some() => {
+            return Err(format!(
+                "a provider needs its {}",
+                stillpost_addon::COMPONENT
+            ));
+        }
+        None if !m.network.is_empty() => {
+            return Err("network is for providers; a view reaches nothing on its own".into());
+        }
+        None => {}
+    }
+    Ok(())
 }
 
 /// A version's entry for the index, from its package.
@@ -296,6 +332,38 @@ mod tests {
             index
                 .check("org.example.notes", &"1.0.0".parse().unwrap(), &bytes)
                 .is_ok()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn refuses_what_would_only_fail_once_installed() {
+        let dir = std::env::temp_dir().join(format!("stillpost-lint-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let provider = "id = \"org.example.p\"\nversion = \"1.0.0\"\nprovides = [\"tasks.store\"]\n\
+                        [contributes.account]\ndiscovery = [\"domains\"]\ndomains = [\"p.example\"]\n\
+                        server = \"https://p.example\"\nsign-in = [\"password\"]\n";
+        std::fs::write(dir.join("addon.toml"), provider).unwrap();
+        std::fs::write(dir.join("component.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        assert!(
+            pack(&dir, None)
+                .unwrap_err()
+                .contains("not a WebAssembly component")
+        );
+        std::fs::write(dir.join("component.wasm"), b"\0asm\x0d\0\x01\0").unwrap();
+        assert!(pack(&dir, None).is_ok());
+
+        let view = "id = \"org.example.v\"\nversion = \"1.0.0\"\nprovides = [\"v.view\"]\n\
+                    network = [\"api.example.com\"]\nlanguages = [\"en\"]\n\
+                    [contributes.rail]\nicon = \"v.svg\"\ntitle = \"V\"\n";
+        std::fs::remove_file(dir.join("component.wasm")).unwrap();
+        std::fs::write(dir.join("addon.toml"), view).unwrap();
+        std::fs::write(dir.join("index.html"), b"<p>v").unwrap();
+        std::fs::write(dir.join("v.svg"), b"<svg/>").unwrap();
+        assert!(
+            pack(&dir, None)
+                .unwrap_err()
+                .contains("network is for providers")
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

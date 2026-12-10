@@ -22,6 +22,7 @@ matches the contracts the provider serves:
 
 | World | Exports | Manifest `provides` |
 |---|---|---|
+| `account-provider` | `account` | none: the base the others include |
 | `provider` | `account`, `store` | `mail.store` |
 | `calendar-provider` | `account`, `calendar-store` | `calendar.store` |
 | `tasks-provider` | `account`, `tasks-store` | `tasks.store` |
@@ -67,12 +68,16 @@ rustup target add wasm32-wasip2
 cargo build --release --target wasm32-wasip2
 ```
 
+The file lands at `target/wasm32-wasip2/release/<crate>.wasm`, with the crate name's `-`
+written as `_`.
+
 Other languages work if they produce a WASI 0.2 component for one of these worlds, but
 none of them is tested yet.
 
 ## The manifest
 
 ```toml
+key      = "RWQ…"               # your public key, as for a view
 id       = "org.example.notebook"
 version  = "0.1.0"
 provides = ["tasks.store"]
@@ -85,6 +90,9 @@ server    = "https://notebook.example"
 sign-in   = ["password"]
 ```
 
+A provider needs no `permissions`, `languages` or `[contributes.rail]`: it has no SDK
+calls and no strings of its own, and Settings lists it by its `id`.
+
 `[contributes.account]` tells the core how to find a server for an address and how to
 sign in:
 
@@ -96,7 +104,9 @@ sign in:
 | `[contributes.account.oauth]` | For `browser` sign-in against a fixed identity provider: `authorization-endpoint`, `token-endpoint`, `client-id` and `scopes`. Without it, the core uses the server's own OAuth metadata, or asks the user. |
 
 The core runs the sign-in flow itself and keeps the credentials in the system keychain.
-The provider never sees a password or a token.
+The provider never sees a password or a token, nor the username. The core does not
+contact the server before `sign-in`: checking the credentials there is the provider's
+job, and a provider whose server has nothing to check, like Notebook, may skip it.
 
 ## What the core gives a provider
 
@@ -150,8 +160,15 @@ Check them, then return:
 - `server`: the URL to serve the account from, on the same origin
 - `contracts`: what the account offers, such as `["mail.store", "calendar.store"]`
 
+The core names the account after the provider, the server and `remote-id`, such as
+`org.example.notebook:https://notebook.example:jane`. Signing in again with the same
+three updates that account instead of adding one, so derive `remote-id` from the server
+or the sign-in, never at random.
+
 An empty `contracts` list fails the sign-in with "offers nothing Stillpost can use".
-Return `unauthorized` when the server rejects the credentials.
+Return `unauthorized` when the server rejects the credentials, and `redirected(url)` when
+the server sends the sign-in elsewhere, such as to a login page in front of it. The
+other errors are those of [Errors](#errors).
 
 ### Syncing
 
@@ -168,7 +185,14 @@ is a string of your own; the core stores it between syncs and passes it back:
 `calendar-store.sync` also receives a `window`, the time range to serve, and sends
 occurrences: the server expands recurring events
 ([ADR 5](../decisions/0005-calendar-events-sync-as-occurrences-in-a-window.md)).
-`store` adds `push-url` and `is-change` for servers that announce changes over
+The window is a pair of UTC timestamps in milliseconds, from 60 days before the current
+month's start to 305 days after it; it moves when the month changes. Keep the window in your
+`state` and answer a changed window with a reset. All-day events are placed by their UTC
+days. A `color` of `none` lets the view pick one.
+
+The core syncs each account every five minutes, again after each write, and mail at once
+when its `push-url` announces a change. After a failure it retries with a backoff from 15 seconds to five
+minutes. `store` adds `push-url` and `is-change` for servers that announce changes over
 server-sent events.
 
 The Notebook example returns everything every time, with `tasks-reset`. A provider for
@@ -178,12 +202,14 @@ only what changed.
 ### Writing
 
 `create`, `update` and `remove` change the server; `create` returns the new item's ID.
-A missing item in `remove` is not an error. `store.submit` must be idempotent by
+A missing item in `remove` is not an error. IDs must be unique within the account and
+stable across syncs, or the views lose track of what the user selected. A store the
+server serves read-only, such as a holiday calendar, returns `failed` from every write. `store.submit` must be idempotent by
 `message-id`: a retry after a lost answer must not send twice.
 
 ### Errors
 
-Each interface has the same four errors. Pick the one that says what happened:
+Each store interface has the same four errors; `account` adds `redirected`. Pick the one that says what happened:
 
 | Error | When |
 |---|---|
@@ -208,5 +234,13 @@ Installing it shows that the add-on sets up accounts. Its accounts then appear u
 Accounts like any other, and their contracts can be switched off per account.
 `scripts/build-example.sh` packs `examples/notebook` this way. The end-to-end test
 `e2e/examples.test.mjs` installs it, adds an account, and creates a task through it.
+
+## Testing
+
+Put the logic that turns server answers into `changes` into plain functions and test
+them with `cargo test` on the host. The generated bindings only link inside the
+component, so everything that calls `http` or `database` is tested in the app: install
+the package, add an account, and watch it sync. `e2e/examples.test.mjs` shows how to
+automate that.
 
 See [Writing add-ons](README.md#packaging-and-signing) for keys and signing.

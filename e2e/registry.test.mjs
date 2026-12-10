@@ -11,7 +11,7 @@ let app;
 let driver;
 let server;
 
-/** The index the app reads: Notes 1.0.0 and a verified 1.1.0 that reaches a new host. */
+/** The index the app reads: Notes 1.0.0 and a verified 1.1.0 that asks to change tasks. */
 /** A key as `stillpost-package keygen` prints it, quoted for addon.toml. */
 const key = (name) => readFileSync(`${fixtures}/${name}.pub`, "utf8").trim().replaceAll('"', "");
 
@@ -80,7 +80,7 @@ test("an update that asks for more waits for consent, and Cancel keeps 1.0.0", a
   await (await row("Notes")).findElement(By.css("button")).click();
   const dialog = await consent();
   assert.match(await dialog.getText(), /Update from 1\.0\.0 to 1\.1\.0/);
-  assert.match(await dialog.getText(), /Reach api\.example\.com\s*new/);
+  assert.match(await dialog.getText(), /Change your tasks\s*new/);
   await dialog.findElement(By.xpath('.//button[normalize-space(.)="Cancel"]')).click();
   const installed = await driver.findElement(By.xpath('//ul[contains(@class, "addons") and not(contains(@class, "registry"))]/li[contains(., "Notes")]'));
   assert.match(await installed.getText(), /1\.0\.0/);
