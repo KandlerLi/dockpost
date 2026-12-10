@@ -4,6 +4,8 @@ import type { ErrorInfo, Request, ShellMessage } from "@stillpost/sdk/protocol";
 export interface AddonView {
   id: string;
   version: string;
+  /** The rail icon's URL. */
+  icon: string | null;
   title: string;
   slot: string | null;
   url: string;

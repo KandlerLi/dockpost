@@ -18,7 +18,7 @@
   const showViews = (all: AddonView[]) => {
       views = all.filter((v) => v.slot?.endsWith(".view"));
       shell.views = views;
-      shell.rail = views.map(({ id, title }) => ({ id, title }));
+      shell.rail = views.map(({ id, title, icon }) => ({ id, title, icon }));
       if (!views.some((v) => v.id === shell.active)) {
         shell.active = (views.find((v) => v.slot === "mail.view") ?? views[0])?.id ?? null;
       }

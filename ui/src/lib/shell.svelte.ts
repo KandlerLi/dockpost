@@ -7,6 +7,7 @@ import type { Command } from "./commands";
 export interface RailEntry {
   id: string;
   title: string;
+  icon: string | null;
 }
 
 export const shell = $state({

@@ -66,7 +66,10 @@ accepts = "email"
 ```
 
 Unknown fields and unknown permissions are rejected. Network hosts are plain
-hostnames: no scheme, port or wildcard.
+hostnames: no scheme, port or wildcard. An add-on with a view needs
+`[contributes.rail]`: its title and an icon, an `.svg` or `.png` file inside the
+add-on, which the rail shows as a silhouette in the theme's colours (draw it on a
+24×24 grid, its shape opaque and the rest transparent).
 
 ## Add-on packages
 

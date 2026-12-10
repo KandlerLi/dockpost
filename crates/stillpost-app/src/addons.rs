@@ -33,6 +33,8 @@ pub struct AddonView {
     id: String,
     version: String,
     title: String,
+    /// The rail icon's URL; every add-on with a view has one.
+    icon: Option<String>,
     slot: Option<String>,
     url: String,
     permissions: Vec<&'static str>,
@@ -284,6 +286,11 @@ impl Addons {
                 id: m.id.as_str().to_owned(),
                 version: m.version.to_string(),
                 title: title(m),
+                icon: m
+                    .contributes
+                    .rail
+                    .as_ref()
+                    .map(|rail| format!("{ORIGIN}/{}/{}", m.id.as_str(), rail.icon)),
                 slot: m
                     .provides
                     .iter()
@@ -384,6 +391,19 @@ mod tests {
     }
 
     #[test]
+    fn serves_every_built_in_view_its_rail_icon() {
+        for view in Addons::built_in().unwrap().views() {
+            let icon = view.icon.unwrap();
+
+            assert_eq!(
+                get(icon.trim_start_matches(ORIGIN)).status(),
+                StatusCode::OK,
+                "{icon}"
+            );
+        }
+    }
+
+    #[test]
     fn serves_an_add_on_page_under_a_policy_of_its_own() {
         let response = get("/stillpost.mail-classic/index.html");
         let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
@@ -421,12 +441,14 @@ mod tests {
         use std::io::Write;
         let manifest = format!(
             "id = \"{id}\"\nversion = \"{version}\"\nprovides = [\"notes.view\"]\n\
-             permissions = {permissions}\nlanguages = [\"en\"]\n"
+             permissions = {permissions}\nlanguages = [\"en\"]\n\
+             [contributes.rail]\nicon = \"notes.svg\"\ntitle = \"Notes\"\n"
         );
         let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (name, content) in [
             ("addon.toml", manifest.as_bytes()),
             ("index.html", b"<p>notes"),
+            ("notes.svg", b"<svg/>"),
         ] {
             writer
                 .start_file(name, zip::write::SimpleFileOptions::default())

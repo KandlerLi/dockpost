@@ -39,6 +39,8 @@ pub enum PackageError {
     Missing(String, &'static str),
     #[error("an add-on without a view or a store has nothing to install")]
     Empty,
+    #[error("the package lacks the icon its manifest names: {0}")]
+    NoIcon(String),
 }
 
 impl Package {
@@ -97,6 +99,11 @@ impl Package {
         if !has_something {
             return Err(PackageError::Empty);
         }
+        if let Some(rail) = &manifest.contributes.rail
+            && !files.contains_key(&rail.icon)
+        {
+            return Err(PackageError::NoIcon(rail.icon.clone()));
+        }
         Ok(Self { manifest, files })
     }
 
@@ -120,7 +127,8 @@ mod tests {
     use super::*;
 
     const VIEW: &str = "id = \"org.example.notes\"\nversion = \"1.0.0\"\nprovides = [\"notes.view\"]\n\
-                        languages = [\"en\"]\n";
+                        languages = [\"en\"]\n\
+                        [contributes.rail]\nicon = \"notes.svg\"\ntitle = \"Notes\"\n";
 
     fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -138,6 +146,7 @@ mod tests {
         let package = Package::read(&zip(&[
             ("addon.toml", VIEW.as_bytes()),
             ("index.html", b"<html>"),
+            ("notes.svg", b"<svg/>"),
             ("assets/app.js", b"1"),
         ]))
         .unwrap();
@@ -145,7 +154,7 @@ mod tests {
         assert_eq!(package.manifest.id.as_str(), "org.example.notes");
         assert_eq!(
             package.files.keys().collect::<Vec<_>>(),
-            ["assets/app.js", "index.html"]
+            ["assets/app.js", "index.html", "notes.svg"]
         );
         assert!(package.component().is_none());
     }
@@ -166,6 +175,16 @@ mod tests {
         assert!(matches!(view, Err(PackageError::Missing(_, "index.html"))));
         assert!(matches!(store, Err(PackageError::Missing(_, COMPONENT))));
         assert_eq!(with_component.component(), Some(&b"\0asm"[..]));
+    }
+
+    #[test]
+    fn needs_the_icon_its_rail_names() {
+        let package = Package::read(&zip(&[
+            ("addon.toml", VIEW.as_bytes()),
+            ("index.html", b""),
+        ]));
+
+        assert!(matches!(package, Err(PackageError::NoIcon(icon)) if icon == "notes.svg"));
     }
 
     #[test]

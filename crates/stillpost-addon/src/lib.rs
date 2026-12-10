@@ -33,14 +33,21 @@ pub struct Manifest {
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let manifest: Self = toml::from_str(text)?;
-        let has_view = manifest.contributes.rail.is_some()
-            || manifest
-                .provides
-                .iter()
-                .any(|c| c.as_str().ends_with(".view"));
+        let provides_view = manifest
+            .provides
+            .iter()
+            .any(|c| c.as_str().ends_with(".view"));
+        let has_view = provides_view || manifest.contributes.rail.is_some();
         let english = manifest.languages.iter().any(|l| l.as_str() == "en");
         if (has_view || !manifest.languages.is_empty()) && !english {
             return Err(Error::NoEnglish);
+        }
+        match &manifest.contributes.rail {
+            None if provides_view => return Err(Error::NoRail),
+            Some(rail) if !is_icon_path(&rail.icon) => {
+                return Err(Error::InvalidIcon(rail.icon.clone()));
+            }
+            _ => {}
         }
         if let Some(account) = &manifest.contributes.account {
             if account.sign_in.is_empty() {
@@ -80,6 +87,18 @@ pub enum Error {
     IncompleteDomains,
     #[error("two actions share the ID {0}")]
     DuplicateAction(String),
+    #[error("an add-on with a view needs [contributes.rail] with its icon and title")]
+    NoRail,
+    #[error("the icon must be an .svg or .png file inside the add-on: {0:?}")]
+    InvalidIcon(String),
+}
+
+/// A file inside the add-on, as a package path: relative, without `..`, an image.
+fn is_icon_path(path: &str) -> bool {
+    (path.ends_with(".svg") || path.ends_with(".png"))
+        && !path.starts_with('/')
+        && !path.contains(['\\', ':'])
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 /// A language tag such as `en`, `de` or `pt-BR` (BCP 47, as `Intl` reads it).
@@ -417,6 +436,7 @@ settings = "settings.json"
     fn a_view_offers_actions_with_translated_titles_and_unique_ids() {
         let view = "id = \"org.example.t\"\nversion = \"1.0.0\"\nprovides = [\"tasks.view\"]\n\
                     languages = [\"en\", \"de\"]\n\
+                    [contributes.rail]\nicon = \"t.svg\"\ntitle = \"T\"\n\
                     [[contributes.actions]]\nid = \"create-task\"\ntitle = \"Create task\"\n\
                     titles = { de = \"Aufgabe anlegen\" }\naccepts = \"email\"\n";
 
@@ -471,16 +491,47 @@ settings = "settings.json"
 
     #[test]
     fn an_add_on_with_a_view_must_speak_english() {
-        let view = "id = \"org.example.v\"\nversion = \"1.0.0\"\nprovides = [\"mail.view\"]";
+        let view = |languages: &str| {
+            format!(
+                "id = \"org.example.v\"\nversion = \"1.0.0\"\nprovides = [\"mail.view\"]\n\
+                 {languages}\n[contributes.rail]\nicon = \"v.svg\"\ntitle = \"V\""
+            )
+        };
 
-        assert!(matches!(Manifest::parse(view), Err(Error::NoEnglish)));
+        assert!(matches!(Manifest::parse(&view("")), Err(Error::NoEnglish)));
         assert!(matches!(
-            Manifest::parse(&format!("{view}\nlanguages = [\"de\"]")),
+            Manifest::parse(&view("languages = [\"de\"]")),
             Err(Error::NoEnglish)
         ));
-        let m = Manifest::parse(&format!("{view}\nlanguages = [\"en\", \"pt-BR\"]")).unwrap();
+        let m = Manifest::parse(&view("languages = [\"en\", \"pt-BR\"]")).unwrap();
         assert!(m.speaks("pt-BR") && !m.speaks("de"));
-        assert!(Manifest::parse(&format!("{view}\nlanguages = [\"en\", \"English\"]")).is_err());
+        assert!(Manifest::parse(&view("languages = [\"en\", \"English\"]")).is_err());
+    }
+
+    #[test]
+    fn a_view_needs_an_icon_inside_it_for_the_rail() {
+        let view = "id = \"org.example.v\"\nversion = \"1.0.0\"\nprovides = [\"mail.view\"]\n\
+                    languages = [\"en\"]\n";
+        let with_icon =
+            |icon: &str| format!("{view}[contributes.rail]\nicon = \"{icon}\"\ntitle = \"V\"");
+
+        assert!(matches!(Manifest::parse(view), Err(Error::NoRail)));
+        assert!(Manifest::parse(&with_icon("icons/v.svg")).is_ok());
+        for icon in [
+            "../v.svg",
+            "/v.svg",
+            "https://example.com/v.svg",
+            "v.gif",
+            "a//v.png",
+        ] {
+            assert!(
+                matches!(
+                    Manifest::parse(&with_icon(icon)),
+                    Err(Error::InvalidIcon(_))
+                ),
+                "{icon}"
+            );
+        }
     }
 
     #[test]

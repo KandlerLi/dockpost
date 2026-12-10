@@ -2,6 +2,9 @@
   import { t } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import { shell } from "./shell.svelte";
+
+  /** Sets the icon through the CSSOM, which the shell's CSP allows where a style attribute is not. */
+  const icon = (url: string) => (node: HTMLElement) => node.style.setProperty("--icon", `url("${encodeURI(url).replaceAll('"', "%22")}")`);
 </script>
 
 <nav class="rail" aria-label={t("rail.addons")}>
@@ -15,8 +18,13 @@
           aria-current={shell.active === entry.id ? "page" : undefined}
           title={entry.title}
           onclick={() => (shell.active = entry.id)}
+          aria-label={entry.title}
         >
-          {entry.title.slice(0, 1)}
+          {#if entry.icon}
+            <span class="icon" {@attach icon(entry.icon)} aria-hidden="true"></span>
+          {:else}
+            {entry.title.slice(0, 1)}
+          {/if}
         </button>
       </li>
     {/each}
@@ -84,6 +92,13 @@
   button.active {
     background: var(--accent);
     color: var(--accent-ink);
+  }
+  /* A silhouette in the button's colour, like the built-in icons, whatever colours the file has. */
+  .icon {
+    width: 20px;
+    height: 20px;
+    background: currentColor;
+    mask: var(--icon) center / contain no-repeat;
   }
   svg path {
     fill: none;

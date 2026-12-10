@@ -78,6 +78,7 @@ describe("actions between views", () => {
   const view = (id: string, actions: AddonView["actions"]): AddonView => ({
     id,
     version: "1.0.0",
+    icon: null,
     title: id,
     slot: "tasks.view",
     url: "",
