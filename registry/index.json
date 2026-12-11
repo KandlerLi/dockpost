@@ -1,4 +1,25 @@
 {
-  "addons": [],
+  "addons": [
+    {
+      "id": "org.dockpost.today",
+      "name": "Today",
+      "description": "Today's events and the tasks due, on one page.",
+      "key": "RWTwXIJq7B7VtVhCE3vmYRqxH19F5iCx7k/Swatp6ZtR9iq5fyFxv5si",
+      "source": "https://github.com/dockpost/dockpost/tree/main/examples/today",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockpost/releases/download/today-v0.1.0/org.dockpost.today-0.1.0.zip",
+          "sha256": "21bb85046e688c5b7df4b94a30669e5690fd6a5c2af3c90a4e72ebdd5de20e98",
+          "permissions": [
+            "calendar:read",
+            "tasks:read"
+          ],
+          "network": [],
+          "verified": false
+        }
+      ]
+    }
+  ],
   "revokedKeys": []
 }

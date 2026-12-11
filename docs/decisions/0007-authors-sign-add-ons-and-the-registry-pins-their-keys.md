@@ -62,6 +62,11 @@ Dockpost's own repository (decided 2026-12-10): a private repository of its own
 would be as unreadable to the app, and a folder needs no extra setup. It moves
 out when the project does.
 
+Amended 2026-12-11: the project is public, and the registry stays in `registry/`.
+Released apps read the index from that address, so a move needs an app release and
+a forwarding index at the old one. A handful of add-ons does not justify that yet; a
+repository of its own becomes worth it with outside maintainers or many listings.
+
 ## Consequences
 
 - Authors manage one small key each; signing is one command, documented with

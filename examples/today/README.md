@@ -4,6 +4,9 @@ A view with today's events and the tasks due, built only on the published
 packages `@dockpost/sdk` and `@dockpost/components`. Use it as a starting point
 for an add-on of your own.
 
+The registry lists it as `org.dockpost.today`, signed by the Dockpost maintainers, so it
+installs from Settings → Add-ons → Available add-ons too.
+
 ```sh
 npm install
 npm run build

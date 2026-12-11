@@ -4,8 +4,8 @@ Dockpost lists add-ons from `index.json`. The app reads it over HTTPS, shows eac
 add-on with what it asks for, and installs and updates through the same consent
 dialog as a package file. Why it works this way: [ADR 7](../docs/decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md).
 
-The registry lives here until Dockpost goes public; it then moves into a
-repository of its own.
+The registry lives in this repository; why it has not moved out:
+[ADR 7](../docs/decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md).
 
 ## Listing an add-on
 
