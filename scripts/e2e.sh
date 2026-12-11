@@ -65,5 +65,5 @@ session=$(mktemp -d)
 trap 'rm -rf "$session"' EXIT
 HOME="$session" XDG_DATA_HOME="$session/data" xvfb-run -a -s "-screen 0 1920x1200x24" dbus-run-session -- sh -c '
   printf "\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-  exec node --test --test-concurrency=1 e2e/
+  exec node --test --test-concurrency=1 "e2e/*.test.mjs"
 '
