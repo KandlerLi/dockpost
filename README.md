@@ -130,8 +130,8 @@ npm run e2e
 ```
 
 The mail scenarios run only when `DOCKPOST_E2E_STALWART=1` is set and the
-Stalwart test server above is up. To save Actions minutes, CI runs the Stalwart
-and end-to-end jobs only when started by hand (*Run workflow*).
+Stalwart test server above is up. CI runs the Stalwart and end-to-end jobs on every
+pull request and push to `main`, with the mail scenarios on.
 
 ## Releasing
 
@@ -151,9 +151,6 @@ Releases are built by `.github/workflows/release.yml` from a version tag:
 4. Write the release notes and publish the draft. Installed copies offer the update
    from then on; the workflow signs it with the updater key from the Actions secrets
    ([docs/updates.md](docs/updates.md)).
-
-macOS runners count ten times against the Actions minutes of a private repository, so
-the first release waits until the repository is public.
 
 The SDK packages `@dockpost/sdk` and `@dockpost/components` are published to npm by
 `.github/workflows/npm.yml`, with provenance, from a tag `sdk-v` plus their version.
