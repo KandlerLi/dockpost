@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-addon"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "minisign",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apple-native-keyring-store",
  "dockpost-addon",
@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-cache"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dockpost-model",
  "rusqlite",
@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ammonia",
  "base64 0.23.1",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-graph-provider"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff 1.1.0",
  "serde",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-jmap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dockpost-model",
  "jiff 1.1.0",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-jmap-provider"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dockpost-jmap",
  "dockpost-model",
@@ -1262,14 +1262,14 @@ dependencies = [
 
 [[package]]
 name = "dockpost-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff 1.1.0",
 ]
 
 [[package]]
 name = "dockpost-package"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dockpost-addon",
  "flate2",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-test-provider"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "wit-bindgen 0.64.0",
 ]
