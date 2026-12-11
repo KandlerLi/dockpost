@@ -161,8 +161,8 @@ Releases are built by `.github/workflows/release.yml` from a version tag:
 The SDK packages `@dockpost/sdk` and `@dockpost/components` are published to npm by
 `.github/workflows/npm.yml`, with provenance, from a tag `sdk-v` plus their version.
 Both packages carry the same version, which follows the SDK contract
-([docs/addons/versioning.md](docs/addons/versioning.md)). The workflow publishes with the
-`NPM_TOKEN` Actions secret, an npm automation token for the `@dockpost` scope:
+([docs/addons/versioning.md](docs/addons/versioning.md)). npm trusts this workflow as
+the packages' publisher (trusted publishing), so no token is stored:
 
 ```sh
 git tag sdk-v1.0.0
