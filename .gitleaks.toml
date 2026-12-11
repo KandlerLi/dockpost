@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+# Add-on authors' public keys (minisign) in the registry index are meant to be published.
+[[allowlists]]
+targetRules = ["generic-api-key"]
+paths = ['''^registry/index\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"key": "RW[A-Za-z0-9+/]{54}",?$''']
+condition = "AND"
