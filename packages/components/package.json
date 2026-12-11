@@ -5,7 +5,7 @@
   "license": "MPL-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KandlerLi/stillpost.git",
+    "url": "git+https://github.com/KandlerLi/dockpost.git",
     "directory": "packages/components"
   },
   "type": "module",

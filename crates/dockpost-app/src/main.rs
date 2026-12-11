@@ -324,7 +324,7 @@ fn uninstall_addon(
 /// The registry's index, served from `registry/` in the repository until the registry
 /// moves out with the project going public; `DOCKPOST_REGISTRY` points elsewhere.
 const REGISTRY: &str =
-    "https://raw.githubusercontent.com/KandlerLi/stillpost/main/registry/index.json";
+    "https://raw.githubusercontent.com/KandlerLi/dockpost/main/registry/index.json";
 
 /// The index last read, which packages downloaded from the registry are checked against.
 #[derive(Default)]

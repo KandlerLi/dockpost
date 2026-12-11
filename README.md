@@ -23,8 +23,8 @@ The design, add-on model, security model and roadmap are in
 ## Installing
 
 Download the installer for your system from the
-[releases page](https://github.com/KandlerLi/stillpost/releases). The builds are not
-signed yet ([#35](https://github.com/KandlerLi/stillpost/issues/35)), so each system warns before the first start:
+[releases page](https://github.com/KandlerLi/dockpost/releases). The builds are not
+signed yet ([#35](https://github.com/KandlerLi/dockpost/issues/35)), so each system warns before the first start:
 
 | System | File | First start |
 |---|---|---|

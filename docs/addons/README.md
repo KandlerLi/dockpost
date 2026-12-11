@@ -247,7 +247,7 @@ also holds `signature.minisig`, the author's signature over every other file
 `dockpost-package` makes one:
 
 ```sh
-cargo install --git https://github.com/KandlerLi/stillpost dockpost-package
+cargo install --git https://github.com/KandlerLi/dockpost dockpost-package
 dockpost-package keygen ~/.config/dockpost/author.key   # once; asks for a password
 # put the printed key = "…" line into addon.toml, above its first [table]
 dockpost-package pack dist --key ~/.config/dockpost/author.key
