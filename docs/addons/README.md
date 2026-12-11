@@ -29,10 +29,8 @@ npm install
 npm run build        # writes dist/, with addon.toml copied in
 ```
 
-`@dockpost/sdk` and `@dockpost/components` ship TypeScript and Svelte source, so a
-view needs a bundler such as Vite or esbuild. They are not on npm yet: outside this
-repository, run `npm pack` in `packages/sdk` and `packages/components` and install the
-tarballs (`npm install ../dockpost-sdk-1.0.0.tgz`).
+`@dockpost/sdk` and `@dockpost/components` come from npm. `@dockpost/components` ships
+Svelte components, so a view needs a bundler that compiles Svelte, such as Vite.
 
 The page connects to the shell first, then renders:
 
