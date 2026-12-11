@@ -7,7 +7,7 @@ off.
 ## How it works
 
 - The app reads `latest.json` from the newest published release:
-  `https://github.com/KandlerLi/dockpost/releases/latest/download/latest.json`. Draft
+  `https://github.com/dockpost/dockpost/releases/latest/download/latest.json`. Draft
   releases are not "latest", so nothing is offered before a release is published.
 - `latest.json` names the new version and, for each system, the package to download and
   its signature. The app checks the signature against the public key in
@@ -16,7 +16,7 @@ off.
 - On Linux only the AppImage updates itself. `.deb` and `.rpm` installs update through a
   new package from the releases page.
 - macOS and Windows warn about each update until the builds are signed
-  ([#35](https://github.com/KandlerLi/dockpost/issues/35)).
+  ([#35](https://github.com/dockpost/dockpost/issues/35)).
 
 ## The updater key
 
