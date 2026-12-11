@@ -10,12 +10,28 @@
   },
   "type": "module",
   "files": [
-    "src",
-    "!src/**/*.test.ts"
+    "dist",
+    "!dist/**/*.test.*"
   ],
+  "scripts": {
+    "build": "svelte-package -i src -o dist",
+    "prepack": "npm run build"
+  },
   "exports": {
-    ".": "./src/index.ts",
-    "./protocol": "./src/protocol.ts",
-    "./i18n": "./src/i18n.ts"
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./protocol": {
+      "source": "./src/protocol.ts",
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./i18n": {
+      "source": "./src/i18n.ts",
+      "types": "./dist/i18n.d.ts",
+      "default": "./dist/i18n.js"
+    }
   }
 }

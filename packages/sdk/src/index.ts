@@ -3,10 +3,10 @@
  * against the permissions in the add-on's manifest; refused calls reject.
  */
 
-import { type ErrorInfo, PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol";
+import { type ErrorInfo, PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol.js";
 
-export { type Catalogs, errorText, resolveLanguage, translate } from "./i18n";
-export type { ErrorInfo } from "./protocol";
+export { type Catalogs, errorText, resolveLanguage, translate } from "./i18n.js";
+export type { ErrorInfo } from "./protocol.js";
 
 /** How a core call rejects; `code` is stable, see ErrorInfo. */
 export class DockpostError extends Error implements ErrorInfo {

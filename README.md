@@ -155,6 +155,17 @@ Releases are built by `.github/workflows/release.yml` from a version tag:
 macOS runners count ten times against the Actions minutes of a private repository, so
 the first release waits until the repository is public.
 
+The SDK packages `@dockpost/sdk` and `@dockpost/components` are published to npm by
+`.github/workflows/npm.yml`, with provenance, from a tag `sdk-v` plus their version.
+Both packages carry the same version, which follows the SDK contract
+([docs/addons/versioning.md](docs/addons/versioning.md)). The workflow publishes with the
+`NPM_TOKEN` Actions secret, an npm automation token for the `@dockpost` scope:
+
+```sh
+git tag sdk-v1.0.0
+git push origin sdk-v1.0.0
+```
+
 ## Licence
 
 [MPL-2.0](LICENSE). Add-ons talk to Dockpost only through its contracts, so

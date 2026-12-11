@@ -3,7 +3,7 @@ import { copyFileSync, readdirSync, readFileSync, renameSync, rmSync } from "nod
 import { fileURLToPath } from "node:url";
 
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { build } from "vite";
+import { build, defaultClientConditions } from "vite";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -22,6 +22,7 @@ for (const dir of readdirSync(`${root}addons`)) {
     base: "./",
     logLevel: "warn",
     plugins: [svelte()],
+    resolve: { conditions: ["source", ...defaultClientConditions] },
     build: { outDir, emptyOutDir: true, target: "es2022" },
   });
   copyFileSync(`${root}addons/${dir}/addon.toml`, `${outDir}/addon.toml`);

@@ -1,0 +1,45 @@
+name: npm
+
+# An sdk-v* tag publishes @dockpost/sdk and @dockpost/components; see the README's Releasing section.
+on:
+  push:
+    tags: ["sdk-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish SDK packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the tag matches both versions
+        run: |
+          for p in sdk components; do
+            version=$(node -p "require('./packages/$p/package.json').version")
+            test "$GITHUB_REF_NAME" = "sdk-v$version" || { echo "tag $GITHUB_REF_NAME, $p $version"; exit 1; }
+          done
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Install packages
+        run: npm ci --engine-strict
+
+      - name: Test
+        run: npm test
+
+      - name: Publish
+        run: npm publish --provenance --access public -w @dockpost/sdk -w @dockpost/components
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
