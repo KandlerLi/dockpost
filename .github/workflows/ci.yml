@@ -98,7 +98,7 @@ jobs:
     name: End-to-end
     # Started by hand (Run workflow) to save Actions minutes.
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # webkit2gtk-driver is webkitgtk-webdriver on newer images
     timeout-minutes: 40
     steps:
       - name: Check out repository
