@@ -97,7 +97,7 @@ async function inView(title, body) {
 async function waitFor(condition, timeout = 10_000) {
   await driver.wait(condition, timeout).catch(async (error) => {
     const shown = await driver.executeScript("return document.body.textContent.replace(/\\s+/g, ' ')");
-    throw new Error(`${error.message}: ${shown}`);
+    throw new Error(`${error.name}: ${error.message}: ${shown}`);
   });
 }
 
@@ -158,7 +158,8 @@ test("archiving moves it to the Archive, and Undo brings it back", { skip }, asy
     await driver.wait(async () => (await foldersOfSeeded()).join() === "archive", 10_000, "not archived on the server");
     await undo.click();
     await waitFor(async () => (await foldersOfSeeded()).join() === "inbox");
-    await waitFor(async () => (await driver.findElement(By.css("article h1")).getText()) === SUBJECT);
+    // The reader re-renders as the message comes back: a missing or stale heading means "not yet".
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
   });
 });
 
