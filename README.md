@@ -9,6 +9,12 @@ itself, is an add-on that can be disabled, removed or replaced.
 > **Status:** before 1.0. Mail, calendars and tasks work with JMAP servers such as
 > Stalwart and with Outlook.com; add-ons install from files.
 
+Website: [dockpost.org](https://dockpost.org)
+
+![The mail view: folders and an inbox](docs/screenshots/mail.png)
+
+<img src="docs/screenshots/calendar.png" alt="A week in the calendar view" width="38%"> <img src="docs/screenshots/tasks.png" alt="A task list" width="58%">
+
 ## Goals
 
 - Native on Windows, macOS and Linux (Tauri shell, Rust core).
