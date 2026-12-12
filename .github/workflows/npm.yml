@@ -40,5 +40,14 @@ jobs:
       - name: Test
         run: npm test
 
+      # A version already on npm is skipped, so a run that failed halfway can run again.
       - name: Publish
-        run: npm publish --provenance --access public -w @dockpost/sdk -w @dockpost/components
+        run: |
+          for p in sdk components; do
+            version=$(node -p "require('./packages/$p/package.json').version")
+            if npm view "@dockpost/$p@$version" version >/dev/null 2>&1; then
+              echo "@dockpost/$p@$version is already published"
+            else
+              npm publish --provenance --access public -w "@dockpost/$p"
+            fi
+          done
