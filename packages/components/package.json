@@ -1,6 +1,7 @@
 {
   "name": "@dockpost/components",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "homepage": "https://dockpost.org",
   "description": "Svelte components for Dockpost add-on views, styled by the shell's design tokens",
   "license": "MPL-2.0",
   "repository": {
