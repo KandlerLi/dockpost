@@ -1,6 +1,7 @@
 {
   "name": "@dockpost/sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "homepage": "https://dockpost.org",
   "description": "What Dockpost add-on views use to reach the core: typed calls, events and design tokens",
   "license": "MPL-2.0",
   "repository": {

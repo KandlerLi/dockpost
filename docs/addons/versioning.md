@@ -9,7 +9,7 @@ covers, what counts as a breaking change, and how new features arrive.
 | Contract | Version | Covers |
 |---|---|---|
 | `mail.store`, `calendar.store`, `tasks.store` | 1.0.0 | What views get for each kind of data: the SDK's `mail`, `calendar` and `tasks` calls, their `*.synced` events, and the permissions that guard them. A view states the versions it needs in `requires`. |
-| `@dockpost/sdk` | 1.0.0 | Everything else a view uses: `connect`, `language`, `storage`, `shell`, `actions`, the other events, the design tokens, `DockpostError` and its codes, and the sandbox. The npm packages `@dockpost/sdk` and `@dockpost/components` carry this version. |
+| `@dockpost/sdk` | 1.0.0 | Everything else a view uses: `connect`, `language`, `storage`, `shell`, `actions`, the other events, the design tokens, `DockpostError` and its codes, and the sandbox. The npm packages `@dockpost/sdk` and `@dockpost/components` carry this version; a package patch release such as 1.0.1 changes no contract. |
 | `dockpost:provider` | 1.0.0 | The provider interface in [`wit/provider.wit`](../../wit/provider.wit): its worlds, the interfaces the core provides (`http`, `database`) and those a provider exports. |
 | `addon.toml` | the app's | The manifest format and the permission names. |
 
