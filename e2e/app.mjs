@@ -50,7 +50,10 @@ export async function launch() {
     async close() {
       await session.quit().catch(() => {});
       driver.kill();
-      rmSync(profile, { recursive: true, force: true });
+      // WebKit may still be writing its cache; a failed cleanup must not fail the after hook, which would leave its server open.
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {}
     },
   };
 }
