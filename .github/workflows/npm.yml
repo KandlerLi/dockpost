@@ -30,7 +30,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          # Trusted publishing needs npm 11.5.1 or newer, which Node 22 does not bundle.
+          node-version: 24
           registry-url: https://registry.npmjs.org
 
       - name: Install packages
@@ -41,5 +42,3 @@ jobs:
 
       - name: Publish
         run: npm publish --provenance --access public -w @dockpost/sdk -w @dockpost/components
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
